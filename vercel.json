@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "crons": [{ "path": "/api/publish-monthly", "schedule": "0 21 4 * *" }],
+  "headers": [
+    { "source": "/runtime-config.mjs", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+  ]
+}

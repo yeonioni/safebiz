@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>세이프비즈 폰트 보드</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=sentient@400,700&f[]=switzer@400,600,700&f[]=gambetta@400,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alan+Sans:wght@400..700&display=swap">
+<style>
+@font-face{font-family:'MaruBuri';src:url(https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'JoseonBoldMyongjo';src:url(https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_20-04@1.0/ChosunKm.woff) format('woff');font-display:swap}
+@font-face{font-family:'BusanDandiMyeongjo';src:url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2610132210@l-2/l/부산단디명조B.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Eulyoo1945';src:url(https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2102-01@1.0/Eulyoo1945-SemiBold.woff) format('woff');font-weight:600;font-display:swap}
+@font-face{font-family:'Escoredream';src:url(https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-6Bold.woff) format('woff');font-weight:700;font-display:swap}
+@font-face{font-family:'NanumSquareNeo';src:url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeoTTF-dEb.woff2) format('woff2');font-weight:800;font-display:swap}
+@font-face{font-family:'BusanDandiGothic';src:url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2610132210@l/l/부산단디고딕B.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'HSHwalgongGulim';src:url(https://cdn.jsdelivr.net/gh/Project-Noonnu/2611111643@hs/hs/HSHwalgongGulim-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'JoseonGulim';src:url(https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_20-04@1.0/ChosunGu.woff) format('woff');font-display:swap}
+:root{--navy:#1f3864;--line:#dce4f0;--muted:#59677a;--ok:#1f7a4d;--no:#c0392b;--chk:#a06800}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Pretendard Variable',Pretendard,sans-serif;background:#f5f7fb;color:#1a2233}
+header{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid var(--line);padding:16px 28px;display:grid;gap:10px}
+header h1{margin:0;font-size:18px;color:var(--navy)}
+header p{margin:0;color:var(--muted);font-size:13px}
+.inputs{display:flex;gap:10px;flex-wrap:wrap}
+.inputs input{flex:1 1 260px;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px}
+main{padding:24px 28px 140px}
+.dir{margin:28px 0 12px;color:var(--navy);font-size:15px}
+.dir small{color:var(--muted);font-weight:400;margin-left:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
+.card{background:#fff;border:2px solid var(--line);border-radius:14px;padding:18px 20px;cursor:pointer;display:grid;gap:10px;transition:border-color .15s}
+.card:hover{border-color:#9fb3d1}
+.card.on{border-color:var(--navy);box-shadow:0 0 0 3px #1f386422}
+.meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.meta b{color:#1a2233;font-size:14px}
+.sample{font-size:34px;line-height:1.2;color:var(--navy);letter-spacing:-.02em;word-break:keep-all}
+.num{font-size:26px;color:#1a2233;font-variant-numeric:tabular-nums}
+.body{font-size:14px;line-height:1.6;color:#304561;margin:0}
+.why{font-size:13px;margin:0;padding:8px 10px;background:#f1f5fb;border-radius:8px}
+.badges{display:flex;flex-wrap:wrap;gap:4px}
+.b{font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid}
+.b.o{color:var(--ok);border-color:#9fd3b8;background:#eef9f3}
+.b.x{color:#fff;border-color:var(--no);background:var(--no)}
+.b.c{color:var(--chk);border-color:#e6c98a;background:#fdf6e6}
+.card a{font-size:12px;color:var(--navy)}
+.prev{font-size:11px;color:var(--muted)}
+footer{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 28px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+footer input{flex:1 1 420px;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:#f8faff}
+footer button{font:inherit;font-weight:700;padding:9px 16px;border-radius:8px;border:0;background:var(--navy);color:#fff;cursor:pointer}
+#status{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>세이프비즈 디스플레이 폰트 보드</h1>
+  <p>브리프: 매장 경영 진단·리포트 웹앱 / 무드 「신뢰 · 실무 · 발행된 보고서」 / 본문 페어링 Pretendard / 카드를 눌러 선택하세요. 배지: 초록 O, 노랑 확인 필요, 빨강 X</p>
+  <div class="inputs">
+    <input id="ko" value="10월 매장 경영 진단 리포트" aria-label="한글 샘플 문구">
+    <input id="num" value="매출 4,820만 원 · 전월 대비 +6.2%" aria-label="숫자 샘플 문구">
+    <input id="en" value="SafeBiz Monthly Report 2026.10" aria-label="영문 샘플 문구">
+  </div>
+</header>
+<main id="main"></main>
+<section style="padding:0 28px"><p style="margin:24px 0 0;color:#1f3864;font-weight:700">최종 선택 (2026-12-09): 나눔스퀘어 네오 (디스플레이) + Pretendard (본문)</p></section>
+<footer>
+  <input id="result" readonly value="선택: (없음)" aria-label="선택 결과">
+  <button id="copy">선택 복사</button>
+  <span id="status"></span>
+</footer>
+<script>
+const L = ['인쇄','웹','앱','영상','포장','BI/CI','수정'];
+const DIRS = {
+  a:['(a) 발행된 보고서 — 신문·출판 명조 헤드라인','리포트 제목에 "공식 문서"의 무게를 준다'],
+  b:['(b) 장부와 대시보드 — 단단한 기관형 고딕','지표·숫자 중심 화면에 구조감을 준다'],
+  c:['(c) 동네 매장의 신뢰 — 굴린 고딕과 영문 그로테스크','사장님이 읽는 앱의 친근함과 숫자 가독성']
+};
+const F = [
+ {n:'마루 부리',f:"'MaruBuri'",w:700,d:'a',by:'네이버',lic:'OFL 1.1 (네이버 한글한글 아름답게)',v:'OOOOOOO',url:'https://hangeul.naver.com/font',why:'붓 맺음을 덜어낸 낮은 대비의 현대 부리. 명조인데 화면에서 흐려지지 않아 웹앱 리포트 제목에 무리가 없다'},
+ {n:'조선굵은명조',f:"'JoseonBoldMyongjo'",w:400,d:'a',by:'조선일보',lic:'조선일보 전용서체 라이선스 (상업 무료, 수정·판매 금지)',v:'OOOOOOX',url:'https://noonnu.cc/font_page/411',why:'신문 1면 제목용 굵은 명조. 가로획이 얇고 세로획이 굵은 높은 대비가 "발행된 진단서"의 권위를 만든다'},
+ {n:'부산단디명조',f:"'BusanDandiMyeongjo'",w:700,d:'a',by:'부산광역시',lic:'공공누리 제1유형 (출처표시)',v:'OOOOOOX',url:'https://noonnu.cc/font_page/1990',why:'2025년 신규 공공 서체. 세리프가 짧고 속공간이 넓어 굵기 B에서도 답답하지 않다. 3웨이트',note:'출처표시 의무'},
+ {n:'을유1945',f:"'Eulyoo1945'",w:600,d:'a',by:'을유문화사',lic:'을유문화사 자체 라이선스',v:'OXXOOOX',url:'https://noonnu.cc/font_page/620',why:'1945년 활자 복각의 단정한 출판 명조. 형태는 가장 잘 맞지만 웹 임베딩이 금지라 이 앱에서는 쓸 수 없다'},
+ {n:'에스코어드림',f:"'Escoredream'",w:700,d:'b',by:'S-Core',lic:'S-Core 자체 라이선스 (상업 무료, 수정·판매 금지)',v:'OOOOOOX',url:'https://noonnu.cc/font_page/223',why:'원형에 가까운 ㅇ과 넓은 자폭의 기하학 고딕. 9웨이트라 지표 카드의 위계 조절이 쉽다'},
+ {n:'나눔스퀘어 네오',f:"'NanumSquareNeo'",w:800,d:'b',by:'네이버',lic:'네이버 나눔글꼴 라이선스 (상업 무료, 수정 가능, 판매 금지)',v:'OOOOOOO',url:'https://hangeul.naver.com/font',why:'사각 프레임 안에 꽉 찬 수평 획. 표·장부 화면의 격자와 같은 리듬을 가진다'},
+ {n:'부산단디고딕',f:"'BusanDandiGothic'",w:700,d:'b',by:'부산광역시',lic:'공공누리 제1유형 (출처표시)',v:'OOOOOOX',url:'https://noonnu.cc/font_page/1989',why:'획 끝을 수직으로 자른 공공 사인용 고딕. 행정 문서 같은 담백한 신뢰감',note:'출처표시 의무'},
+ {n:'HS활공굴림',f:"'HSHwalgongGulim'",w:700,d:'c',by:'토끼네활자공장',lic:'자체 라이선스 (눈누: 수정·배포 가능, 판매 금지)',v:'OOOOOOC',url:'https://noonnu.cc/font_page/2014',why:'2025년 말 신규. 획 끝을 살짝 굴려 차갑지 않으면서 자폭은 단정하다. 사장님용 화면의 온도를 올린다'},
+ {n:'조선굴림체',f:"'JoseonGulim'",w:400,d:'c',by:'조선일보',lic:'조선일보 전용서체 라이선스',v:'OOOOOOX',url:'https://noonnu.cc/font_page/415',why:'신문 부제 굴림의 둥근 맺음과 좁은 자간. 레트로 지면 느낌이 리포트에 인간적인 결을 준다. 단일 웨이트'},
+ {n:'Sentient',f:"'Sentient'",w:700,d:'a',en:1,by:'Indian Type Foundry',lic:'ITF Free Font License 2.0 (패키지 FFL.txt 확인)',v:'OOOOOOX',url:'https://www.fontshare.com/fonts/sentient',why:'두꺼운 브래킷 세리프와 큰 x-하이트. 영문 리포트 헤더·숫자에 신문 경제면 톤을 더한다',note:'서브셋·포맷 변환도 수정으로 금지'},
+ {n:'Gambetta',f:"'Gambetta'",w:600,d:'a',en:1,by:'Indian Type Foundry',lic:'ITF Free Font License (Fontshare)',v:'OOOOOOX',url:'https://www.fontshare.com/fonts/gambetta',why:'날카로운 쐐기 세리프와 중간 대비. 마루 부리 같은 낮은 대비 명조와 짝지을 때 영문이 더 또렷하다',note:'라이선스는 같은 배포처 기준'},
+ {n:'Switzer',f:"'Switzer'",w:700,d:'c',en:1,by:'Indian Type Foundry',lic:'ITF Free Font License (Fontshare)',v:'OOOOOOX',url:'https://www.fontshare.com/fonts/switzer',why:'좁은 어퍼처의 스위스식 네오 그로테스크. 숫자 폭이 일정해 지표 수치가 흔들리지 않는다',note:'라이선스는 같은 배포처 기준'},
+ {n:'Alan Sans',f:"'Alan Sans'",w:700,d:'b',en:1,by:'Alan (alan-eu)',lic:'SIL OFL 1.1 (google/fonts OFL.txt 확인)',v:'OOOOOOO',url:'https://fonts.google.com/specimen/Alan+Sans',why:'2025 Google Fonts 신규. 보험사가 만든 각진 휴머니스트 산스라 "안전·신뢰" 맥락과 출신이 맞는다'}
+];
+const sel = new Set(['나눔스퀘어 네오']);
+const main = document.getElementById('main');
+for (const k of Object.keys(DIRS)) {
+  const h = document.createElement('h2'); h.className='dir';
+  h.innerHTML = `${DIRS[k][0]}<small>${DIRS[k][1]}</small>`; main.append(h);
+  const g = document.createElement('div'); g.className='grid'; main.append(g);
+  for (const x of F.filter(x=>x.d===k)) {
+    const c = document.createElement('article'); c.className='card'; c.tabIndex=0;
+    const badges = L.map((l,i)=>{const s=x.v[i];return `<span class="b ${s==='O'?'o':s==='X'?(i===6?'c':'x'):'c'}">${l} ${s==='O'?'O':s==='X'?'X':'확인'}</span>`}).join('');
+    if(sel.has(x.n))c.classList.add('on');
+    c.innerHTML = `<div class="meta"><span><b>${x.n}</b> · ${x.by}</span><span>방향 ${x.d}</span></div>
+      <div class="sample" data-k="${x.en?'en':'ko'}" style="font-family:${x.f},'Pretendard Variable';font-weight:${x.w}"></div>
+      <div class="num" data-k="num" style="font-family:${x.f},'Pretendard Variable';font-weight:${x.w}"></div>
+      <p class="body">이번 달 객단가는 늘었지만 방문 고객 수가 줄었습니다. 재방문 쿠폰과 점심 세트 구성을 우선 점검하세요. (본문: Pretendard)</p>
+      <div class="badges">${badges}</div>
+      <p class="why">${x.why}${x.note?` <br><small>⚠ ${x.note}</small>`:''}</p>
+      <div class="meta"><span>${x.lic}</span><a href="${x.url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">공식 페이지</a></div>`;
+    const toggle=()=>{sel.has(x.n)?sel.delete(x.n):sel.add(x.n);c.classList.toggle('on');upd()};
+    c.onclick=toggle; c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}};
+    g.append(c);
+  }
+}
+// 웹 임베딩이 X(빨강)인 것은 '웹'·'앱' 배지 색 그대로 빨강, '수정 X'는 웹앱 용도와 무관하므로 노랑으로 표시
+const render=()=>{for(const id of ['ko','num','en']){const v=document.getElementById(id).value;document.querySelectorAll(`[data-k="${id}"]`).forEach(e=>e.textContent=v)}};
+['ko','num','en'].forEach(id=>document.getElementById(id).addEventListener('input',render)); render(); upd();
+const out=document.getElementById('result'), st=document.getElementById('status');
+function upd(){out.value='선택: '+(sel.size?[...sel].join(', '):'(없음)');st.textContent=''}
+document.getElementById('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(out.value);st.textContent='복사됨';return}catch(e){}
+  out.select(); let ok=false; try{ok=document.execCommand('copy')}catch(e){}
+  st.textContent = ok ? '복사됨' : '복사가 안 되면 위 칸을 직접 선택해서 복사하세요 (Cmd+C)';
+};
+</script>
+</body>
+</html>

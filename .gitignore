@@ -1,0 +1,6 @@
+/dist/
+/.vercel/
+/.env*
+!/.env.example
+.DS_Store
+/output/
