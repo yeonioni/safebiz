@@ -3,6 +3,7 @@
 .landing-page.workspace-main{
   max-width:none;padding:0;background:#fff;color:var(--ink);
 }
+.landing-page section[tabindex="-1"]:focus{outline:none}
 .landing-shell{width:min(1120px,calc(100% - 64px));margin-inline:auto}
 .landing-header{border-bottom:1px solid var(--line)}
 .landing-nav{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -101,6 +102,25 @@
 .feature-copy p:first-child{margin-bottom:5px;color:var(--brand-strong);font-size:12px;font-weight:750}
 .feature-copy h3{font-family:var(--font-display);font-size:19px;letter-spacing:-.04em}
 .feature-copy p:last-child{margin:0;color:var(--muted);word-break:keep-all}
+.landing-pricing{padding:24px 0 clamp(56px,8vw,104px);scroll-margin-top:24px}
+.landing-pricing .features-heading{margin-bottom:clamp(28px,4vw,49px)}
+.pricing-grid{width:min(100%,1000px);margin-inline:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,2.5vw,32px)}
+.pricing-card{
+  display:flex;flex-direction:column;padding:clamp(18px,2.6vw,30px);border:1px solid var(--brand-border);border-radius:16px;
+  background:#fff;box-shadow:0 12px 32px #3526630c;min-width:0;
+}
+.pricing-card.pricing-featured{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand),0 16px 38px #563cbc20}
+.pricing-card h3{font-size:16px;font-weight:750;margin-bottom:8px}
+.pricing-price{font-family:var(--font-display);font-size:clamp(23px,2.8vw,30px);line-height:1.25;letter-spacing:-.045em;margin-bottom:10px;color:var(--ink)}
+.pricing-featured .pricing-price{color:var(--brand-strong)}
+.pricing-description{color:var(--muted);font-size:14px;margin-bottom:20px;word-break:keep-all;flex:1}
+.pricing-action{margin-bottom:20px}
+.pricing-action :is(.button,button){width:100%;min-height:42px;font-size:14px}
+.pricing-action button:disabled{opacity:1;cursor:default;background:var(--surface-soft);color:var(--muted);border-color:var(--line);border-radius:12px}
+.pricing-featured .pricing-action button:disabled{background:var(--brand-soft);color:var(--brand-strong);border-color:var(--brand-border)}
+.pricing-card ul{list-style:none;margin:0;padding:17px 0 0;border-top:1px solid var(--line);display:grid;gap:10px;font-size:14px}
+.pricing-card li{display:flex;align-items:center;gap:8px}
+.pricing-card li span{display:grid;place-items:center;width:17px;height:17px;flex:none;border-radius:50%;background:var(--brand-soft);color:var(--brand-strong);font-size:11px;font-weight:800}
 .next-panel{
   isolation:isolate;position:relative;overflow:hidden;padding:clamp(32px,7vw,76px) 16px;
   border-radius:25px;background:linear-gradient(120deg,#eee4fa,#dfd8fa 72%,#e9dbf3);text-align:center;
@@ -111,6 +131,9 @@
   .landing-shell{width:calc(100% - 40px)}
   .preview-stage{padding-inline:30px}
   .preview-note{bottom:20px}
+}
+@media screen and (max-width:700px){
+  .pricing-grid{max-width:420px;grid-template-columns:1fr;gap:17px}
 }
 @media screen and (max-width:625px){
   .landing-nav{min-height:0;display:grid;grid-template-columns:1fr auto;padding-block:11px 9px;gap:8px}

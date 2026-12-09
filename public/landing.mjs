@@ -15,6 +15,31 @@ const features = [
       <div><span class="mini-check unchecked"></span><strong>거래처별 견적 비교</strong></div></div>` },
 ];
 
+const plans = [
+  { name: '테스트 기간', price: '무료', description: '우리 매장 자료로 세이프비즈를 먼저 써보세요.', available: true,
+    includes: ['월간 경영 리포트', '매장 맞춤 액션 추천', '문의·건의'] },
+  { name: '베이직', price: '가격 준비 중', description: '매달 경영을 진단하고 실행할 일을 관리할 수 있어요.', featured: true,
+    includes: ['월간 경영 리포트', '내 액션 관리', '경영 재진단'] },
+  { name: '함께하기', price: '가격 준비 중', description: '담당자와 함께 매장 운영과 액션 진행 상황을 점검할 수 있어요.',
+    includes: ['베이직 기능 포함', '주간 액션 체크', '담당자 상담'] },
+];
+
+function pricing(start, needsAccount) {
+  return `<section id="landing-plans" class="landing-pricing landing-shell" aria-labelledby="pricing-title" tabindex="-1">
+    <header class="features-heading"><h2 id="pricing-title">우리 매장에 맞는 요금제</h2>
+      <p>테스트 기간에는 무료로 이용할 수 있어요. 유료 요금제는 준비 중입니다.</p></header>
+    <div class="pricing-grid">${plans.map(({ name, price, description, includes, featured, available }) => `
+      <article class="pricing-card${featured ? ' pricing-featured' : ''}">
+        <h3>${name}</h3>
+        <p class="pricing-price">${price}</p>
+        <p class="pricing-description">${description}</p>
+        <div class="pricing-action">${available ? cta(needsAccount ? '무료로 시작하기' : '작업공간 열기', start, true) :
+          '<button type="button" disabled>구독 신청 준비 중</button>'}</div>
+        <ul role="list">${includes.map(item => `<li><span aria-hidden="true">✓</span>${item}</li>`).join('')}</ul>
+      </article>`).join('')}</div>
+  </section>`;
+}
+
 function reportPreview() {
   return `<div class="preview-stage" aria-hidden="true">
     <div class="preview-window">
@@ -43,7 +68,7 @@ export function landing({ start, needsAccount }) {
   const startLabel = needsAccount ? '우리 매장 시작하기' : '작업공간 열기';
   return `<header class="landing-header"><div class="landing-shell landing-nav">
       ${brand}
-      <nav aria-label="서비스 메뉴"><a href="#welcome/features">서비스 소개</a><a href="#sample">샘플 리포트</a><a href="#plans">요금제</a></nav>
+      <nav aria-label="서비스 메뉴"><a href="#welcome/features">서비스 소개</a><a href="#sample">샘플 리포트</a><a href="#welcome/plans">요금제</a></nav>
       <div class="landing-entry">${needsAccount ? '<a href="#login">로그인</a>' : ''}${cta(needsAccount ? '시작하기' : startLabel, start, true)}</div>
     </div></header>
     <section class="landing-hero landing-shell" aria-labelledby="landing-title">
@@ -53,16 +78,17 @@ export function landing({ start, needsAccount }) {
       <div class="landing-actions">${cta(startLabel, start, true)}${cta('샘플 리포트 보기', '#sample')}</div>
       ${reportPreview()}
     </section>
-    <section id="landing-features" class="landing-features landing-shell" aria-labelledby="features-title">
+    <section id="landing-features" class="landing-features landing-shell" aria-labelledby="features-title" tabindex="-1">
       <div class="features-heading"><h2 id="features-title">매장의 한 달을 정리하는 법</h2>
         <p>기록하고, 진단하고, 실행하세요.</p></div>
       <div class="features-grid">${features.map(({ visual, label, title, description, preview }) =>
         `<article class="feature-card"><div class="feature-visual ${visual}-visual" aria-hidden="true">${preview}</div>
           <div class="feature-copy"><p>${label}</p><h3>${title}</h3><p>${description}</p></div></article>`).join('')}</div>
     </section>
+    ${pricing(start, needsAccount)}
     <section class="landing-next landing-shell" aria-labelledby="next-title"><div class="next-panel">
       <h2 id="next-title">이번 달 우리 매장,<br>어디부터 살펴볼까요?</h2>
       <div class="landing-actions">${cta(startLabel, start, true)}${cta('샘플 리포트 보기', '#sample')}</div>
     </div></section>
-    <footer class="landing-footer landing-shell">${brand}<div><a href="#sample">샘플 리포트</a><a href="#plans">요금제</a></div></footer>`;
+    <footer class="landing-footer landing-shell">${brand}<div><a href="#sample">샘플 리포트</a><a href="#welcome/plans">요금제</a></div></footer>`;
 }

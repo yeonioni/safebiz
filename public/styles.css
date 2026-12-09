@@ -194,11 +194,6 @@ summary{cursor:pointer;font-weight:650}
 .login .panel{border-radius:16px;box-shadow:0 10px 30px #3624710e}
 .login .field{margin-bottom:12px}
 .auth-links{align-items:center;justify-content:space-between;font-size:14px}
-.plan-row{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
-.plan-row h2{margin-bottom:4px}
-.plan-row p{margin-bottom:0}
-.plan-row strong{white-space:nowrap}
-.plan-list~.document-section button:disabled{cursor:default}
 .inline-input{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;margin-bottom:6px}
 .change-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px}
 .print-only{display:none}

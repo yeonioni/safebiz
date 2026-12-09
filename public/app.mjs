@@ -8,7 +8,7 @@ const nav = document.querySelector('#navigation');
 const account = document.querySelector('#account');
 const workspaceBrand = document.querySelector('#workspace-brand');
 const labels = { overview: '매장 홈', data: '매출·비용·손익', records: '월별 자료', reports: '경영 리포트',
-  actions: '내 액션', library: '액션플랜 라이브러리', rules: '매칭 설정', profile: '매장 설정', support: '문의·건의', plans: '요금제' };
+  actions: '내 액션', library: '액션플랜 라이브러리', rules: '매칭 설정', profile: '매장 설정', support: '문의·건의' };
 const channels = { card: '카드 매출', cash: '현금 매출', delivery: '배달앱 정산 매출' };
 const reactions = { try: '해볼게요', doing: '이미 실행 중', no: '안 맞아요' };
 const moneyInput = 'type="number" step="1" min="0" max="999999999999"';
@@ -49,7 +49,7 @@ let busy = false;
 let nextNotice = '';
 let nextError = false;
 let renderRoute = '';
-const route = () => (location.hash.slice(1) || 'welcome').split('/');
+const route = () => (location.hash === '#plans' ? 'welcome/plans' : location.hash.slice(1) || 'welcome').split('/');
 const store = () => workspace.stores.find(item => item.id === storeId) || workspace.stores[0];
 const record = () => workspace.records[store().id]?.[period] || {};
 const nowMonth = () => new Intl.DateTimeFormat('sv-SE', {
@@ -470,10 +470,6 @@ function publicPage(page, section) {
   account.innerHTML = '';
   main.classList.toggle('document-page', page !== 'welcome');
   const start = runtime && !workspace ? '#signup' : '#overview';
-  if (page === 'plans') {
-    main.innerHTML = plansPage();
-    return;
-  }
   if (page === 'sample') {
     main.innerHTML = sampleReport ? `<p class="notice screen-only">예시 매장 데이터예요.</p>${reportView(sampleReport, true)}
       <div class="document-column screen-only">${link('우리 매장 시작하기', start, true)}</div>` :
@@ -487,24 +483,13 @@ function publicPage(page, section) {
     main.innerHTML = landing({ start, needsAccount: start === '#signup' });
   }
   if (!alreadyVisible || renderRoute !== location.hash) {
-    if (section === 'features') document.querySelector('#landing-features').scrollIntoView();
+    const target = ['features', 'plans'].includes(section) && document.getElementById(`landing-${section}`);
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+    }
     else window.scrollTo(0, 0);
   }
-}
-
-function plansPage() {
-  const plans = [
-    ['테스트 기간', '무료', '월간 경영 리포트, 액션 추천, 문의·건의'],
-    ['베이직', '가격 준비 중', '월간 경영 리포트, 내 액션과 재진단'],
-    ['함께하기', '가격 준비 중', '베이직 기능, 주간 액션 체크, 담당자 상담'],
-  ];
-  return `<div class="document-column">${head('요금제', '유료 요금제 구성과 가격은 준비 중이에요.')}
-    <div class="plan-list">${plans.map(([name, price, description]) => `<section class="document-section plan-row">
-      <div><h2>${name}</h2><p class="muted">${description}</p></div><strong>${price}</strong></section>`).join('')}</div>
-    <div class="document-section document-section-action"><p class="hint">구독 신청은 유료 요금제가 열리면 이용할 수 있어요.</p>
-      <button type="button" disabled>구독 신청 준비 중</button></div>
-    ${!workspace ? `<a href="#welcome">세이프비즈 소개로 돌아가기</a>` : ''}
-  </div>`;
 }
 
 const inquiryCategories = ['데이터 연결', '리포트', '계정', '요금', '기능', '액션플랜', '기타'];
@@ -573,7 +558,7 @@ async function showRemoteContent(container) {
   try {
     if (container.dataset.remote === 'support') {
       const inquiries = await repository.listInquiries();
-      if (container.isConnected) container.innerHTML = inquiryEntries(repository.isAdmin ? inquiries.filter(item => item.owner_id === repository.user.id) : inquiries);
+      if (container.isConnected) container.innerHTML = inquiryEntries(inquiries.filter(item => item.owner_id === repository.user.id));
       return;
     }
     if (container.dataset.remote === 'reviews') {
@@ -633,6 +618,11 @@ function authView(page = 'login', message = '', error = false) {
 }
 
 async function load() {
+  if (repository.canReview) {
+    workspace = { stores: [], records: {}, reports: [] };
+    revision = 0;
+    return;
+  }
   const saved = await repository.load();
   workspace = saved.state;
   revision = saved.revision;
@@ -652,7 +642,7 @@ function render() {
   const [requested, id, detail] = route();
   main.classList.toggle('landing-page', requested === 'welcome');
   workspaceBrand.href = workspace ? '#overview' : '#welcome';
-  if (['welcome', 'sample'].includes(requested) || (requested === 'plans' && !workspace?.stores.length)) {
+  if (['welcome', 'sample'].includes(requested)) {
     publicPage(requested, id);
     if (requested !== 'welcome') window.scrollTo(0, 0);
     renderRoute = location.hash;
@@ -666,7 +656,8 @@ function render() {
     window.scrollTo(0, 0);
     return;
   }
-  if (!workspace.stores.length) {
+  const staff = repository.canReview;
+  if (!staff && !workspace.stores.length) {
     nav.innerHTML = '';
     account.innerHTML = repository.user ? button('로그아웃', 'data-action="logout"') : '';
     main.classList.add('document-page');
@@ -675,11 +666,12 @@ function render() {
     nextError = false;
     return;
   }
-  const menu = { ...labels, ...(repository.canReview ? { reviews: '리포트 검수' } : {}), ...(repository.isAdmin ? { admin: '관리자 운영' } : {}) };
-  const page = Object.hasOwn(menu, requested) ? requested : 'overview';
+  const menu = staff ? { ...(repository.isAdmin ? { admin: '관리자 운영' } : {}), reviews: '리포트 검수' } : labels;
+  const page = Object.hasOwn(menu, requested) ? requested : Object.keys(menu)[0];
+  if (staff) workspaceBrand.href = '#' + Object.keys(menu)[0];
   const report = page === 'reports' && id ? workspace.reports.find(item => item.id === id) : null;
   const pages = { overview, data: dataPage, records, reports, actions: actionsPage, library: libraryPage,
-    rules: configurationPage, profile: profilePage, support: supportPage, admin: operationsPage, reviews: reviewsPage, plans: plansPage };
+    rules: configurationPage, profile: profilePage, support: supportPage, admin: operationsPage, reviews: reviewsPage };
   nav.innerHTML = Object.entries(menu).map(([key, label]) =>
     `<a href="#${key}"${key === page ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   account.innerHTML = repository.user ? `<span>${escape(repository.user.email)}</span>${button('로그아웃', 'data-action="logout"')}` : '';
@@ -1124,7 +1116,7 @@ try {
   render();
 } catch (error) {
   initializationError = error;
-  if (['welcome', 'sample', 'plans'].includes(route()[0])) render();
+  if (['welcome', 'sample'].includes(route()[0])) render();
   else if (runtime && repository && !repository.user) authView(route()[0], error.message, true);
   else main.innerHTML = notice('작업공간 초기화 오류 · ' + error.message, true);
 }

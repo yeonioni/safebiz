@@ -27,4 +27,4 @@ Node.js 22 이상에서 `npm run dev`를 실행한 뒤 표시된 주소를 엽�
 - 리포트에서 고른 액션과 완료 단계는 내 액션에 저장됩니다. 액션 라이브러리의 변경은 이후 리포트에 반영됩니다.
 - 문의·건의와 관리자 운영 화면을 켜려면 작업공간 마이그레이션 이후 [`00137_safebiz_operations.sql`](../supabase-shared/supabase/migrations/00137_safebiz_operations.sql)을 적용합니다. 운영 또는 검수 계정의 Supabase Auth `app_metadata.safebiz_role`에는 각각 `admin` 또는 `reviewer`를 지정합니다. `reviewer`는 검수 화면에만 접근할 수 있으며 일반 계정은 본인 문의만 볼 수 있습니다.
 - 매월 5일 오전 6시(서울)에 전월 리포트를 생성하는 Vercel Cron이 설정돼 있습니다. 운영 환경에 서버 전용 `CRON_SECRET`과 `SUPABASE_SERVICE_ROLE_KEY`를 설정해야 합니다. 전월 자료에 매출이 있고 같은 매장·월 리포트가 아직 없을 때, 발행 설정에 따라 자동 발행하거나 관리자 검수 목록에 넣습니다.
-- 요금제 화면은 테스트 기간과 준비 중인 유료 선택지를 보여줍니다. 구독 신청은 비활성화되어 있습니다.
+- 랜딩페이지의 요금제 섹션(`/#welcome/plans`)에서 무료 테스트 기간과 준비 중인 유료 선택지를 비교할 수 있습니다.
