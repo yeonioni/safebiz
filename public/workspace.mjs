@@ -1,7 +1,36 @@
+import { createReport } from './diagnosis.mjs';
+import { withHistory } from './report-history.mjs';
+
 const appId = 'safebiz';
-const localKey = 'safebiz.workspace.v1';
+// v2: demo data gained 2026-05 ~ 2026-08 and pre-issued October reports.
+const localKey = 'safebiz.workspace.v2';
 const sessionKey = 'safebiz.session.v1';
 const signupVerifierKey = 'safebiz.signup-pkce.v1';
+
+const round1000 = value => Math.round(value / 1000) * 1000;
+const earlierMonths = ['2026-05', '2026-06', '2026-07', '2026-08'];
+
+// Months before September move ±3~8% around the September record. 2026-09 and 2026-10 are the
+// workbook's verification cases and must stay exactly as they are.
+function earlierRecord(september, salesFactor, index) {
+  const sales = round1000(1000000 * salesFactor);
+  const scaled = {
+    sales,
+    transactions: Math.round(100 * (1 + (salesFactor - 1) * 0.8)),
+    weekdays: september.weekdays.map(value => round1000(value * salesFactor)),
+  };
+  if (!Number.isFinite(september.food)) {
+    // Sales-only store: the owner records sales, payments and supplier purchases but no other costs.
+    return { ...scaled, suppliers: [{ name: '부산정육', amount: round1000(sales * [0.36, 0.35, 0.37, 0.36][index]) }] };
+  }
+  const food = round1000(sales * 0.39 * [1.01, 0.99, 0.98, 1][index]);
+  return {
+    ...september, ...scaled, food,
+    utilities: [18000, 19000, 23000, 22000][index],
+    otherVariable: round1000(sales * 0.01),
+    suppliers: [{ name: '해운식자재', amount: food }],
+  };
+}
 
 export function initialWorkspace(configuration) {
   const stores = [
@@ -16,28 +45,56 @@ export function initialWorkspace(configuration) {
     weekdays: [95000, 99000, 100000, 101000, 110000, 116000, 107000],
     suppliers: [{ name: '해운식자재', amount: 390000 }],
   };
+  const salesOnly = { sales: 1000000, transactions: 100 };
+  const salesOnlyHistory = { ...salesOnly, weekdays: complete.weekdays };
+  const factors = {
+    'safe-hansik': [0.93, 0.96, 1.06, 1.04],
+    'woodong-gukbap': [1.07, 1.05, 0.96, 1.04],
+    'haeun-noodles': [0.95, 1.03, 1.07, 0.97],
+    'dongbaek-table': [1.05, 0.94, 0.97, 1.03],
+  };
+  const earlier = (store, september) => Object.fromEntries(earlierMonths.map((month, index) =>
+    [month, earlierRecord(september, factors[store][index], index)]));
   return structuredClone({
     stores, configuration, reports: [], changes: [],
     records: {
       'safe-hansik': {
+        ...earlier('safe-hansik', complete),
         '2026-09': complete,
         '2026-10': { ...complete, food: 411000, otherVariable: 11000,
           suppliers: [{ name: '해운식자재', amount: 411000 }], concerns: ['G3', 'G5'] },
       },
       'woodong-gukbap': {
-        '2026-09': { sales: 1000000, transactions: 100 },
+        ...earlier('woodong-gukbap', salesOnlyHistory),
+        '2026-09': salesOnly,
         '2026-10': { sales: 840000, transactions: 90 },
       },
       'haeun-noodles': {
+        ...earlier('haeun-noodles', complete),
         '2026-09': complete,
         '2026-10': { ...complete, concerns: ['G4'] },
       },
       'dongbaek-table': {
+        ...earlier('dongbaek-table', complete),
         '2026-09': complete,
         '2026-10': complete,
       },
     },
   });
+}
+
+export const demoPeriod = '2026-10';
+
+// Local demo workspace: the sample records plus each store's October report already issued.
+export function demoWorkspace(configuration) {
+  const workspace = initialWorkspace(configuration);
+  workspace.demo = true;
+  workspace.reports = workspace.stores.map(store => ({
+    ...withHistory(workspace, store, createReport(workspace, store, demoPeriod)),
+    // Stable ids and time so links keep working before the demo workspace is first saved.
+    id: `demo-${store.id}-${demoPeriod}`, createdAt: '2026-11-04T21:00:00.000Z', publication: 'demo',
+  }));
+  return workspace;
 }
 
 function saveConflict() {

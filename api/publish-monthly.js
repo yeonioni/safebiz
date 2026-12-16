@@ -1,4 +1,5 @@
 import { createReport, relatedMonth } from '../public/diagnosis.mjs';
+import { withHistory } from '../public/report-history.mjs';
 
 const seoulDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Seoul' });
 
@@ -19,7 +20,7 @@ export async function publishMonthly(database, now = new Date()) {
           const { state } = row;
           const issued = new Set(state.reports.filter(report => report.period === period).map(report => report.store.id));
           const reports = state.stores.filter(store => !issued.has(store.id) && Number.isFinite(state.records[store.id]?.[period]?.sales))
-            .map(store => ({ ...createReport(state, store, period), createdAt: now.toISOString(), publication: 'automatic' }));
+            .map(store => ({ ...withHistory(state, store, createReport(state, store, period)), createdAt: now.toISOString(), publication: 'automatic' }));
           if (!reports.length) break;
           if (!autoPublish) {
             result.queued += await database.queue(row.owner_id, reports);

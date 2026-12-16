@@ -32,13 +32,31 @@ def criterion(row):
     text = row[criterion_column] if criterion_column is not None and criterion_column < len(row) else None
     return str(text).strip() if text else default_criteria.get(row[0], "")
 
+# Optional owner-facing columns: "한 줄 요약" and "실행 단계" (steps separated by "|").
+# When the workbook has no such column, the value already in rules.json is kept (hand-written for demo actions).
+action_header = list(workbook["액션 목록"].values)[3]
+summary_column = action_header.index("한 줄 요약") if "한 줄 요약" in action_header else None
+steps_column = action_header.index("실행 단계") if "실행 단계" in action_header else None
+rules_path = root / "public" / "rules.json"
+existing = {a["id"]: a for a in json.loads(rules_path.read_text()).get("actions", [])} if rules_path.exists() else {}
+
+def cell(row, column):
+    value = row[column] if column is not None and column < len(row) else None
+    return str(value).strip() if value else ""
+
+def action(r):
+    item = dict(zip(("id", "category", "enabled", "title", "situation", "method", "metric", "sources",
+                     "measures", "stop"), (r[i] for i in (0, 1, 2, 3, 4, 5, 6, 9, 11, 12))))
+    previous = existing.get(item["id"], {})
+    item["summary"] = cell(r, summary_column) if summary_column is not None else previous.get("summary", "")
+    item["steps"] = ([step.strip() for step in cell(r, steps_column).split("|") if step.strip()]
+                     if steps_column is not None else previous.get("steps", []))
+    item["review"] = r[13]
+    return item
+
 data = {
     "version": "v3 · 2026-11-23",
-    "actions": [
-        dict(zip(("id", "category", "enabled", "title", "situation", "method", "metric", "sources",
-                  "measures", "stop", "review"), (r[i] for i in (0, 1, 2, 3, 4, 5, 6, 9, 11, 12, 13))))
-        for r in rows("액션 목록")
-    ],
+    "actions": [action(r) for r in rows("액션 목록")],
     "signals": [
         {**dict(zip(("code", "title", "comparison", "threshold", "condition"), r[:5])),
          "criterion": criterion(r),
@@ -61,4 +79,4 @@ data = {
         "excludeMerged": workbook["매칭 설정"]["B10"].value == "Y",
     },
 }
-(root / "public" / "rules.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+rules_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")

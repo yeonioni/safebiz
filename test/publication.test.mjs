@@ -39,6 +39,7 @@ test('monthly publication uses Seoul time and retains one snapshot per store and
   assert.ok(results.every(result => result.failed === 0));
   assert.equal(row().state.reports.length, 4);
   assert.ok(row().state.reports.every(report => report.period === '2026-10' && report.publication === 'automatic'));
+  assert.ok(row().state.reports.every(report => report.history.length === 6 && report.history.at(-1).period === '2026-10'));
 });
 
 test('administrator setting queues reports once and leaves issued reports alone', async () => {

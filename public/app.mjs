@@ -1,6 +1,9 @@
 import runtime from './runtime-config.mjs';
 import { createReport, fields, metrics, relatedMonth, weekdays } from './diagnosis.mjs';
-import { initialWorkspace, localRepository, supabaseRepository } from './workspace.mjs';
+import { demoWorkspace, initialWorkspace, localRepository, supabaseRepository } from './workspace.mjs';
+import { withHistory } from './report-history.mjs';
+import { barLineChart, gauge, stackedBar, thresholdBar, weekdayBars } from './charts.mjs';
+import { menuFor, ruleForms, ruleMenu } from './menu.mjs';
 import { landing } from './landing.mjs';
 import { changeText, circled, criterionText, defaultCriteria, linkedActions, orderSignals, signalStatusLabel } from './signal-text.mjs';
 
@@ -8,8 +11,6 @@ const main = document.querySelector('#main');
 const nav = document.querySelector('#navigation');
 const account = document.querySelector('#account');
 const workspaceBrand = document.querySelector('#workspace-brand');
-const labels = { overview: '매장 홈', data: '매출·비용·손익', records: '월별 자료', reports: '경영 리포트',
-  actions: '내 액션', library: '액션플랜 라이브러리', rules: '매칭 설정', profile: '매장 설정', support: '문의·건의' };
 const channels = { card: '카드 매출', cash: '현금 매출', delivery: '배달앱 정산 매출' };
 const reactions = { try: '해볼게요', doing: '이미 실행 중', no: '안 맞아요' };
 const moneyInput = 'type="number" step="1" min="0" max="999999999999"';
@@ -41,6 +42,8 @@ const notice = (message = '', error = false) =>
 let repository;
 let workspace;
 let sampleReport;
+// Owner-facing summary and steps from the current rules.json, by action id. See actionText().
+let baselineActions = new Map();
 let initializationError;
 let revision;
 let storeId;
@@ -52,6 +55,10 @@ let renderRoute = '';
 const route = () => (location.hash === '#plans' ? 'welcome/plans' : location.hash.slice(1) || 'welcome').split('/');
 const store = () => workspace.stores.find(item => item.id === storeId) || workspace.stores[0];
 const record = () => workspace.records[store().id]?.[period] || {};
+// Rules and the action library are admin-only. Local demo mode has no admin login, so ?admin=1 shows them there.
+// TODO: configuration을 공용 테이블로 이전 — each workspace still holds its own copy in state.configuration.
+const localAdmin = () => !runtime && new URLSearchParams(location.search).get('admin') === '1';
+const canManageRules = () => Boolean(repository?.isAdmin) || localAdmin();
 const nowMonth = () => new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric', month: '2-digit', timeZone: 'Asia/Seoul',
 }).format(new Date());
@@ -87,7 +94,7 @@ function reportList(items) {
     <a class="report-list-link" href="#reports/${escape(item.id)}">
       <span class="report-list-title">${monthTitle(item.period)} 경영 리포트</span>
       <span class="report-list-meta">
-        <span>${timestamp(item.createdAt)} ${item.publication === 'automatic' ? '자동 발행' : item.publication === 'reviewed' ? '검수 후 발행' : '발행'}</span>
+        <span>${timestamp(item.createdAt)} ${{ automatic: '자동 발행', reviewed: '검수 후 발행', demo: '시연 발행' }[item.publication] || '발행'}</span>
         <span>추천 후보 ${item.matches.length}개</span>
       </span>
       <span class="report-list-arrow" aria-hidden="true">→</span>
@@ -243,9 +250,85 @@ function reports() {
   </div>`;
 }
 
+const categoryClass = { '매출 증대': 'sales', '비용 절감': 'cost', '운영 관리': 'operations', '체크 사항': 'check' };
+const sentences = text => String(text || '').split(/(?<=\.)\s+|\n/)
+  .map(line => line.trim().replace(/\.$/, '')).filter(Boolean);
+// Signals whose value is a change from a reference month; the others are levels (ratio, share, gap).
+const changeSignals = new Set(['D01', 'D02', 'D03', 'D04', 'D07', 'D08', 'D09', 'D11', 'D12']);
+
+// Reports snapshot each action when issued, and older reports (or workspaces whose rules were copied before
+// summary/steps existed) lack them. For display only, fall back to the current rules.json wording by action id.
+// The stored report is never rewritten, and matching results and original text stay as issued.
+function actionText(action) {
+  const baseline = baselineActions.get(action.id);
+  return {
+    summary: action.summary || baseline?.summary || '',
+    steps: action.steps?.length ? action.steps : baseline?.steps || [],
+  };
+}
+
 function actionSteps(action) {
-  const steps = action.steps?.length ? action.steps : action.method?.split('\n').map(line => line.trim()).filter(Boolean);
-  return steps?.length ? steps : ['실행 후 확인 지표 기록'];
+  const written = actionText(action).steps;
+  const steps = written.length ? written : sentences(action.method).slice(0, 4);
+  return steps.length ? steps : ['실행 후 확인 지표 기록'];
+}
+
+function actionSummary(action) {
+  const written = actionText(action).summary;
+  if (written) return written;
+  const first = sentences(action.method)[0] || '';
+  return first.length > 40 ? first.slice(0, 39) + '…' : first;
+}
+
+const chips = (value, separator) => String(value || '').split(separator).map(item => item.trim()).filter(Boolean)
+  .map(item => `<li class="chip">${escape(item)}</li>`).join('');
+
+function actionReasons(report, item) {
+  return Object.keys(item.matches).flatMap(code => {
+    if (code === 'D00') return [{ mark: '●', text: '이번 달 특이 신호가 없어 기본 점검 액션을 추천해요' }];
+    const signal = report.signals.find(row => row.code === code);
+    if (signal) {
+      const mark = !changeSignals.has(code) || !signal.value ? '●' : signal.value > 0 ? '▲' : '▼';
+      return [{ mark, text: `${signal.title} ${changeText(signal, report.inputs)}`, signal: true }];
+    }
+    const concern = report.concerns.find(row => row.code === code);
+    return concern ? [{ mark: '●', text: '고민: ' + concern.title }] : [];
+  });
+}
+
+// One recommended action: summary, why now, steps, check points, then the original text folded away.
+function actionCard(report, item, { position = null, readOnly = false, review = false } = {}) {
+  const action = item.action;
+  const tracking = workspace?.actionProgress?.find(row => row.reportId === report.id && row.actionId === action.id);
+  const reasons = actionReasons(report, item);
+  const steps = actionSteps(action);
+  const codeName = code => report.concerns.find(row => row.code === code)?.title || code;
+  const detail = [['확인할 상황', action.situation], ...(actionText(action).steps.length ? [['실행 방법', action.method]] : []),
+    ['대책안', action.measures], ['중단·종료', action.stop]].filter(([, value]) => value);
+  const facts = [['📏', '확인 지표', chips(action.metric, '·')], ['🗂', '필요한 자료', chips(action.sources, ',')]]
+    .filter(([, , value]) => value);
+  return `<li class="candidate action-card">
+    <div class="candidate-heading">
+      <p class="action-card-top">${position ? `<span class="action-number" aria-hidden="true">${circled(position)}</span>` : ''}
+        <span class="category-badge ${categoryClass[action.category] || 'check'}">${escape(action.category)}</span></p>
+      <h3>${position ? `<span class="visually-hidden">추천 ${position}. </span>` : ''}${escape(action.title)}</h3>
+      <p class="action-summary">${escape(actionSummary(action))}</p>
+      ${review ? `<p class="hint">${escape(action.id)} · ${item.common ? '공통 후보' : escape(item.score) + '점'} · 규칙 순위 ${escape(item.rank)}</p>
+        ${item.adjustment ? `<p class="hint">고민 보정 · ${escape(codeName(item.adjustment))}${item.replaced ? ' (' + escape(item.replaced) + ' 대신 선택)' : ''}</p>` : ''}` : ''}
+    </div>
+    ${reasons.length ? `<div class="action-why"><p class="action-label">왜 지금?</p><ul role="list">${reasons.map(reason =>
+      `<li><span class="why-mark${reason.signal && reason.mark !== '●' ? ' signal' : ''}" aria-hidden="true">${reason.mark}</span>${escape(reason.text)}</li>`).join('')}</ul></div>` : ''}
+    <ol class="stepper" aria-label="실행 단계">${steps.map((step, i) =>
+      `<li><span class="stepper-dot" aria-hidden="true">${i + 1}</span><span class="stepper-text">${escape(step)}</span></li>`).join('')}</ol>
+    ${facts.length ? `<dl class="action-facts">${facts.map(([icon, label, value]) =>
+      `<div><dt><span aria-hidden="true">${icon}</span> ${label}</dt><dd><ul class="chips" role="list">${value}</ul></dd></div>`).join('')}</dl>` : ''}
+    ${detail.length ? `<details><summary>자세히 보기</summary><dl class="defs">${detail.map(([name, value]) =>
+      `<div><dt>${name}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl></details>` : ''}
+    ${readOnly ? '' : `<form class="screen-only action-response" data-form="action-response" data-report="${escape(report.id)}" data-item="${escape(action.id)}">
+      ${Object.entries(reactions).map(([key, label]) => button(label,
+        `type="submit" value="${key}" aria-pressed="${tracking?.reaction === key}"`)).join('')}
+      ${tracking && tracking.reaction !== 'no' ? `<a href="#actions/${escape(report.id)}/${encodeURIComponent(action.id)}">실행 단계 보기 →</a>` : ''}</form>`}
+  </li>`;
 }
 
 function trackedRows(activeOnly = false) {
@@ -277,7 +360,9 @@ function actionsPage(id, encodedAction) {
   const month = relatedMonth(report.period, 1);
   const followup = workspace.reports.find(item => item.store.id === report.store.id && item.period === month);
   const relevant = report.signals.filter(signal => Object.hasOwn(candidate.matches, signal.code));
+  const position = report.matches.findIndex(item => item.action.id === action.id) + 1 || null;
   return `<div class="document-column document-form">${head(escape(action.title), escape(report.store.name), link('내 액션', '#actions'))}
+    <ul class="report-actions action-detail-card" role="list">${actionCard(report, candidate, { position, readOnly: true })}</ul>
     ${documentSection('실행 단계', `<form data-form="action-steps" data-report="${escape(id)}" data-item="${escape(action.id)}">
       <ol class="action-steps">${steps.map((step, i) => `<li><label><input type="checkbox" name="step" value="${i}"${checked(tracked?.completed.includes(i))}> ${escape(step)}</label></li>`).join('')}</ol>
       <div class="actions">${button('진행 상황 저장', 'type="submit"', true)}</div></form>`)}
@@ -292,29 +377,112 @@ function actionsPage(id, encodedAction) {
   </div>`;
 }
 
+// ---- Report blocks ---------------------------------------------------------------------------
+
+const shortMonth = value => Number(value.slice(5)) + '월';
+const percent = value => Number.isFinite(value) ? quantity(Math.round(value * 10) / 10, '%') : '—';
+const share = (value, total) => total > 0 ? percent(value / total * 100) : '—';
+const chartValues = content => `<details class="chart-values screen-only"><summary>값 보기</summary>${content}</details>`;
+const reportBlock = (title, body, className = '') =>
+  `<section class="document-section report-block${className ? ' ' + className : ''}"><h2>${title}</h2>${body}</section>`;
+const legend = items => `<ul class="chart-legend" role="list">${items.map(([className, label, kind = 'box']) =>
+  `<li><span class="legend-key ${kind} ${className}" aria-hidden="true"></span>${escape(label)}</li>`).join('')}</ul>`;
+
+function changeSentences(report) {
+  return [['매출', 'sales'], ['확인된 비용', 'costs'], ['남는 돈', 'profit']].flatMap(([title, key]) => {
+    const current = report.metrics[key];
+    const previous = report.previousMetrics?.[key];
+    if (!Number.isFinite(current) || !Number.isFinite(previous)) return [];
+    const change = current - previous;
+    return [change === 0 ? `${title}은 전월과 같아요.` : `${title}은 전월보다 ${won(Math.abs(change))} ${change > 0 ? '늘었어요.' : '줄었어요.'}`];
+  });
+}
+
+function kpiCards(now, before) {
+  // direction: 1 when an increase is good news, -1 when it is bad news.
+  const items = [['매출', 'sales', 1], ['확인된 비용', 'costs', -1], ['남는 돈', 'profit', 1], ['객단가', 'averageOrder', 1]];
+  return `<dl class="kpi-cards">${items.map(([label, key, direction]) => {
+    const value = now?.[key];
+    const prior = before?.[key];
+    let delta = '<span class="kpi-delta">전월 비교 자료 없음</span>';
+    if (Number.isFinite(value) && Number.isFinite(prior)) {
+      const change = Math.round(value - prior);
+      const tone = change === 0 ? 'flat' : Math.sign(change) === direction ? 'good' : 'bad';
+      delta = `<span class="kpi-delta ${tone}"><span aria-hidden="true">${change > 0 ? '▲' : change < 0 ? '▼' : '–'}</span>
+        ${change === 0 ? '전월과 같음' : `전월보다 ${won(Math.abs(change))} ${change > 0 ? '증가' : '감소'}`}</span>`;
+    }
+    return `<div class="kpi-card"><dt>${label}</dt><dd><span class="kpi-value${value < 0 ? ' loss' : ''}">${won(value)}</span>${delta}</dd></div>`;
+  }).join('')}</dl>`;
+}
+
+function breakEvenBlock(values) {
+  if (!(values.breakEven > 0) || !Number.isFinite(values.sales)) return '';
+  const gap = values.sales - values.breakEven;
+  const sentence = gap >= 0 ? `본전보다 ${won(gap)} 더 팔았어요.` : `본전보다 ${won(-gap)} 덜 팔았어요.`;
+  return reportBlock('본전 매출', `<p class="block-lead${gap < 0 ? ' warn' : ''}">${sentence}</p>
+    ${gauge(values.sales, values.breakEven, { label: `매출 ${won(values.sales)}, 본전 매출 ${won(values.breakEven)}. ${sentence}`,
+      markLabel: '본전', valueLabel: '매출' })}
+    ${chartValues(table(['항목', '금액'], [['매출', won(values.sales)], ['본전 매출', won(values.breakEven)], ['차이', won(gap)]]))}`);
+}
+
+function trendBlock(report) {
+  const history = report.history || [];
+  if (history.filter(row => Number.isFinite(row.sales)).length < 2) return '';
+  const series = history.map(row => ({ label: shortMonth(row.period), bar: row.sales, line: row.profit, current: row.period === report.period }));
+  const hasProfit = history.some(row => Number.isFinite(row.profit));
+  const last = history.at(-1);
+  const label = `최근 ${history.length}개월 매출${hasProfit ? '과 남는 돈' : ''}. ${monthTitle(last.period)} 매출 ${won(last.sales)}` +
+    (Number.isFinite(last.profit) ? `, 남는 돈 ${won(last.profit)}.` : '.');
+  return reportBlock(`최근 ${history.length}개월 추이`, `${legend([['chart-fill-sales-strong', '매출'],
+    ...(hasProfit ? [['chart-profit-key', '남는 돈', 'line']] : [])])}
+    ${barLineChart(series, { label })}
+    ${hasProfit ? '' : '<p class="hint">비용 자료가 없어 남는 돈은 그리지 않았어요.</p>'}
+    ${chartValues(table(['월', '매출', '확인된 비용', '남는 돈'], history.map(row =>
+      [monthTitle(row.period), won(row.sales), won(row.costs), won(row.profit)])))}`);
+}
+
+const costKeys = [
+  { key: 'food', label: '식재료', className: 'chart-cost-1' }, { key: 'labor', label: '인건비', className: 'chart-cost-2' },
+  { key: 'rent', label: '임차료', className: 'chart-cost-3' }, { key: 'management', label: '관리비', className: 'chart-cost-4' },
+  { key: 'utilities', label: '공과금', className: 'chart-cost-5' }, { key: 'advertising', label: '광고비', className: 'chart-cost-6' },
+  { key: 'other', label: '기타', className: 'chart-cost-7' },
+];
+
+function costParts(record) {
+  if (!record || !Number.isFinite(metrics(record).costs)) return null;
+  const extra = (record.extraExpenses || []).reduce((sum, item) => sum + item.amount, 0);
+  return { food: record.food, labor: record.labor, rent: record.rent, management: record.management,
+    utilities: record.utilities, advertising: record.advertising, other: record.otherFixed + record.otherVariable + extra };
+}
+
+function costBlock(report) {
+  const rows = [['전월', costParts(report.inputs.previous)], ['당월', costParts(report.inputs.current)]].filter(([, values]) => values);
+  if (!rows.length) return '';
+  const totals = rows.map(([, values]) => Object.values(values).reduce((sum, value) => sum + value, 0));
+  const [lastLabel, lastValues] = rows.at(-1);
+  const top = [...costKeys].sort((a, b) => lastValues[b.key] - lastValues[a.key])[0];
+  const label = `비용 구성. ${lastLabel} ${costKeys.map(item => `${item.label} ${share(lastValues[item.key], totals.at(-1))}`).join(', ')}.`;
+  return reportBlock('비용 구성 비교', `<p class="block-lead">${lastLabel} 비용에서 가장 큰 항목은 ${top.label}(${share(lastValues[top.key], totals.at(-1))})예요.</p>
+    ${legend(costKeys.map(item => [item.className, item.label]))}
+    ${stackedBar(rows.map(([title, values]) => ({ label: title, values })), { keys: costKeys, label })}
+    ${chartValues(table(['항목', ...rows.map(([title]) => title)], costKeys.map(item =>
+      [item.label, ...rows.map(([, values], i) => `${won(values[item.key])} (${share(values[item.key], totals[i])})`)])))}`);
+}
+
+function weekdayBlock(report) {
+  const values = report.inputs.current?.weekdays;
+  if (!Array.isArray(values) || values.length !== 7 || !values.every(Number.isFinite)) return '';
+  const lowest = values.indexOf(Math.min(...values));
+  const average = values.reduce((sum, value) => sum + value, 0) / 7;
+  const sentence = `${weekdays[lowest]}요일 매출이 가장 낮아요. 요일 평균 ${won(average)}의 ${percent(values[lowest] / average * 100)}예요.`;
+  return reportBlock('요일별 매출', `<p class="block-lead">${escape(sentence)}</p>
+    ${legend([['chart-fill-sales', '요일별 평균 매출'], ['chart-fill-warn', `가장 낮은 요일 (${weekdays[lowest]} ${won(values[lowest])})`],
+      ['chart-average-key', `요일 평균 ${won(average)}`, 'line']])}
+    ${weekdayBars(values, { labels: weekdays, label: sentence })}
+    ${chartValues(table(['요일', '평균 매출'], weekdays.map((day, i) => [day + '요일', won(values[i])])))}`);
+}
+
 function reportView(report, readOnly = false, review = false) {
-  const codeNames = new Map([
-    ...report.signals.map(item => [item.code, item.title]),
-    ...report.concerns.map(item => [item.code, item.title]),
-    ['D00', '공통 후보'],
-  ]);
-  const candidate = item => {
-    const action = item.action;
-    const tracking = workspace?.actionProgress?.find(row => row.reportId === report.id && row.actionId === action.id);
-    const why = Object.keys(item.matches).map(code => escape(codeNames.get(code) || code)).join(' · ');
-    const adjustment = item.adjustment ? `<p class="hint">고민 보정 · ${escape(codeNames.get(item.adjustment))}${item.replaced ?
-      ' (' + escape(item.replaced) + ' 대신 선택)' : ''}</p>` : '';
-    return `<li class="candidate"><div class="candidate-heading"><h3>${escape(action.title)}</h3>
-      <p class="hint">${escape(action.id)} · ${escape(action.category)} · ${item.common ? '공통 후보' : escape(item.score) + '점'} · 규칙 순위 ${escape(item.rank)}</p>
-      ${why ? `<p>${why}</p>` : ''}${adjustment}</div><details><summary>실행 방법과 확인 지표</summary>
-      <dl class="defs">${[['확인할 상황', action.situation], ['실행 방법', action.method], ['확인 지표', action.metric],
-        ['확인 자료', action.sources], ['대책안', action.measures], ['중단·종료', action.stop]].filter(([, value]) => value)
-        .map(([name, value]) => `<div><dt>${name}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl></details>
-      ${readOnly ? '' : `<form class="screen-only action-response" data-form="action-response" data-report="${escape(report.id)}" data-item="${escape(action.id)}">
-        ${Object.entries(reactions).map(([key, label]) => button(label,
-          `type="submit" value="${key}" aria-pressed="${tracking?.reaction === key}"`)).join('')}
-        ${tracking && tracking.reaction !== 'no' ? `<a href="#actions/${escape(report.id)}/${encodeURIComponent(action.id)}">실행 단계 보기 →</a>` : ''}</form>`}</li>`;
-  };
   // Criterion wording follows the current configuration so admin edits show on reports already issued.
   const liveSignals = !readOnly || review ? workspace?.configuration?.signals : null;
   const criterion = item => criterionText(item, liveSignals?.find(signal => signal.code === item.code)?.criterion ?? item.criterion);
@@ -332,32 +500,34 @@ function reportView(report, readOnly = false, review = false) {
   const others = ordered.filter(item => item.status !== 'met');
   const unavailableCount = ordered.filter(item => item.status === 'unavailable').length;
   const signalSummary = flagged.length
-    ? `<strong>이번 달 주의 신호 ${flagged.length}개:</strong> ${flagged.map(item => escape(item.title) +
-      (actionMark(item) ? ` (${actionMark(item)})` : '')).join(', ')}`
+    ? `<strong>이번 달 주의 신호 ${flagged.length}개</strong>예요. 알림 기준을 넘은 신호와 연결된 추천 액션이에요.`
     : `이번 달 주의 신호는 없어요. 확인한 신호 ${ordered.filter(item => item.status === 'not-met').length}개 모두 정상 범위예요.` +
       (unavailableCount ? ` 자료가 부족한 신호 ${unavailableCount}개는 판정하지 못했어요.` : '');
+  const signalCard = item => {
+    const unit = item.unit === '원' ? '원' : item.unit;
+    const sentence = `이번 달 ${quantity(item.value, unit)} · 알림 기준 ${quantity(item.threshold, unit)}`;
+    return `<li class="signal-card"><div class="signal-card-head"><strong>${escape(item.title)}</strong>
+        <span class="pill met">${signalStatusLabel.met}</span></div>
+      <p class="signal-change">${escape(changeText(item, report.inputs))}</p>
+      ${thresholdBar(item.value, item.threshold, { label: `${item.title}. ${sentence}` })}
+      <p class="hint">${escape(sentence)} — ${escape(criterion(item))}</p>
+      ${actionMark(item) ? `<p class="signal-action">${actionMark(item)}</p>` : ''}</li>`;
+  };
   const rawRows = report.signals.map(item => [
     `<strong>${escape(item.title)}</strong><br><small>${escape(item.code)} · ${escape(item.note || item.comparison)}</small>`,
     quantity(item.current, item.comparisonUnit), quantity(item.reference, item.comparisonUnit),
     quantity(item.value, item.unit), item.threshold === null ? '—' : escape(item.operator) + ' ' + quantity(item.threshold, item.unit),
     `<span class="pill ${item.status}">${signalStatusLabel[item.status]}</span>`,
   ]);
-  const signalSection = review
-    ? `<p class="signal-summary">${signalSummary}</p>${signalTable(ordered)}
-      <details class="signal-raw"><summary>원래 수치 보기</summary>
+  const otherSignals = review
+    ? `<h3>신호 전체</h3>${signalTable(ordered)}<details class="signal-raw"><summary>원래 수치 보기</summary>
         ${table(['신호', '당월', '비교값', '변화·비율', '기준', '판정'], rawRows)}</details>`
-    : `<p class="signal-summary">${signalSummary}</p>${flagged.length ? signalTable(flagged) : ''}
-      ${others.length ? `<details class="signal-others"><summary>정상·자료 부족 신호 ${others.length}개 보기</summary>
-        ${signalTable(others)}</details>` : ''}`;
+    : others.length ? `<details class="signal-others"><summary>정상·자료 부족 신호 ${others.length}개 보기</summary>
+        ${signalTable(others)}</details>` : '';
   const inputs = table(['항목', '당월', '전월', '전년 동월'], Object.entries(fields).map(([key, label]) =>
     [label, ...['current', 'previous', 'lastYear'].map(source => quantity(report.inputs[source]?.[key], key === 'transactions' ? '건' : '원'))]));
-  const changes = [['매출', 'sales'], ['확인된 비용', 'costs'], ['남는 돈', 'profit']].flatMap(([title, key]) => {
-    const current = report.metrics[key];
-    const previous = report.previousMetrics?.[key];
-    if (!Number.isFinite(current) || !Number.isFinite(previous)) return [];
-    const change = current - previous;
-    return [change === 0 ? `${title}은 전월과 같아요.` : `${title}은 전월보다 ${won(Math.abs(change))} ${change > 0 ? '늘었어요.' : '줄었어요.'}`];
-  });
+  const changes = changeSentences(report);
+  const alternatives = (report.alternatives || []).slice(0, 3);
   return `<div class="document-column report-toolbar screen-only">
       <a href="${review ? '#reviews' : readOnly ? '#welcome' : '#reports'}"><span aria-hidden="true">←</span> ${review ? '검수 목록' : readOnly ? '세이프비즈 소개' : '리포트 목록'}</a>
       ${button('인쇄 · PDF 저장', 'type="button" data-action="print"')}
@@ -368,37 +538,34 @@ function reportView(report, readOnly = false, review = false) {
         <h1>${monthTitle(report.period)} 경영 리포트</h1>
         <p class="hint">${timestamp(report.createdAt)} 발행</p>
       </header>
-      <section class="document-section">
-        <h2>핵심 지표</h2>
-        ${metricSummary(report.metrics)}
-        ${report.insightVersion ? `${changes.length ? `<p class="report-overview">${changes.join(' ')}</p>` : ''}${missingExpenses(report.inputs.current)}` : ''}
+      ${changes.length ? `<p class="report-banner">${changes.join(' ')}</p>` : ''}
+      ${reportBlock('핵심 지표', kpiCards(report.metrics, report.previousMetrics) + missingExpenses(report.inputs.current))}
+      ${breakEvenBlock(report.metrics)}
+      ${trendBlock(report)}
+      ${costBlock(report)}
+      ${reportBlock('주의 신호', `<p class="signal-summary">${signalSummary}</p>
+        ${flagged.length ? `<ul class="signal-cards" role="list">${flagged.map(signalCard).join('')}</ul>` : ''}`)}
+      ${weekdayBlock(report)}
+      ${reportBlock('추천 액션플랜', report.matches.length ? `<ol class="report-actions" role="list">${report.matches.map((item, i) =>
+        actionCard(report, item, { position: i + 1, readOnly, review })).join('')}</ol>` :
+        '<p class="empty">현재 조건에서 추천할 액션이 없습니다.</p>')}
+      ${!readOnly && alternatives.length ? `<section class="document-section screen-only"><details><summary>다른 액션 ${alternatives.length}개 더 보기</summary>
+        <ol class="report-actions" role="list">${alternatives.map(item => actionCard(report, item, { review })).join('')}</ol></details></section>` : ''}
+      <section class="document-section report-signals report-rest">
+        <h2>나머지 신호·자료</h2>
+        ${otherSignals}
+        <details class="report-inputs"><summary>분석에 사용한 월별 자료</summary>
+          <dl class="defs"><dt>전월 비교</dt><dd>${monthTitle(report.previousPeriod)}</dd>
+            <dt>전년 동월</dt><dd>${monthTitle(report.yearPeriod)}</dd>
+            ${review ? `<dt>적용 규칙</dt><dd>${escape(report.version)} · 변경 이력 ${report.revision}건</dd>` : ''}
+            <dt>점주 고민</dt><dd>${report.concerns.map(item => escape(item.title)).join(' · ') || '선택 없음'}</dd></dl>
+          ${inputs}
+          ${report.inputs.current?.extraExpenses?.length ? `<h3>추가 비용 항목</h3>${table(['항목', '구분', '금액'],
+            report.inputs.current.extraExpenses.map(item => [escape(item.name), item.type === 'fixed' ? '고정비' : '변동비', won(item.amount)]))}` : ''}
+        </details>
       </section>
-      <section class="document-section">
-        <h2>추천 액션플랜</h2>
-        ${report.matches.length ? `<ol class="report-actions">${report.matches.map(candidate).join('')}</ol>` :
-          '<p class="empty">현재 조건에서 추천할 액션이 없습니다.</p>'}
-      </section>
-      <section class="document-section">
-        <h2>분석 기준</h2>
-        <dl class="defs"><dt>전월 비교</dt><dd>${monthTitle(report.previousPeriod)}</dd>
-          <dt>전년 동월</dt><dd>${monthTitle(report.yearPeriod)}</dd>
-          <dt>적용 규칙</dt><dd>${escape(report.version)} · 변경 이력 ${report.revision}건</dd>
-          <dt>점주 고민</dt><dd>${report.concerns.map(item => escape(item.title)).join(' · ') || '선택 없음'}</dd></dl>
-      </section>
-      <section class="document-section report-signals">
-        <h2>데이터 신호 판정</h2>
-        ${signalSection}
-      </section>
-      <section class="document-section">
-        <h2>분석에 사용한 월별 자료</h2>
-        ${inputs}
-      </section>
-      ${report.inputs.current?.extraExpenses?.length ? documentSection('추가 비용 항목', table(['항목', '구분', '금액'],
-        report.inputs.current.extraExpenses.map(item => [escape(item.name), item.type === 'fixed' ? '고정비' : '변동비', won(item.amount)]))) : ''}
       ${report.inputs.current?.reviewNotes ? documentSection('손님 반응', `<p class="hint">점주가 직접 입력한 리뷰</p>
         <p class="preserve-lines">${escape(report.inputs.current.reviewNotes)}</p>`) : ''}
-      ${!readOnly && report.alternatives?.length ? `<section class="document-section screen-only"><details><summary>다른 후보 보기</summary>
-        <ol class="report-actions">${report.alternatives.map(candidate).join('')}</ol></details></section>` : ''}
       ${!readOnly && repository.listInquiries ? `<div class="document-section screen-only">${link('이 리포트에 대해 문의하기', '#support/' + report.id)}</div>` : ''}
     </article>`;
 }
@@ -454,7 +621,7 @@ function configurationPage() {
   </div>`;
 }
 
-const actionTextFields = { situation: '확인할 상황', method: '실행 방법', metric: '확인 지표', sources: '확인 자료',
+const actionTextFields = { summary: '한 줄 요약 (40자 이내)', situation: '확인할 상황', method: '실행 방법', metric: '확인 지표', sources: '확인 자료',
   measures: '대책안', stop: '수정·중단 기준', steps: '실행 단계 (한 줄에 하나씩)' };
 
 function libraryPage(id) {
@@ -696,8 +863,10 @@ function render() {
     nextError = false;
     return;
   }
-  const menu = staff ? { ...(repository.isAdmin ? { admin: '관리자 운영' } : {}), reviews: '리포트 검수' } : labels;
+  const menu = menuFor({ admin: staff && repository.isAdmin, reviewer: staff && !repository.isAdmin, localAdmin: !staff && localAdmin() });
   const page = Object.hasOwn(menu, requested) ? requested : Object.keys(menu)[0];
+  // A page outside this role's menu (e.g. an owner opening #rules) lands on the first menu page.
+  if (page !== requested) history.replaceState(null, '', location.pathname + location.search + '#' + page);
   if (staff) workspaceBrand.href = '#' + Object.keys(menu)[0];
   const report = page === 'reports' && id ? workspace.reports.find(item => item.id === id) : null;
   const pages = { overview, data: dataPage, records, reports, actions: actionsPage, library: libraryPage,
@@ -706,6 +875,17 @@ function render() {
     `<a href="#${key}"${key === page ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   account.innerHTML = repository.user ? `<span>${escape(repository.user.email)}</span>${button('로그아웃', 'data-action="logout"')}` : '';
   main.classList.add('document-page');
+  if (staff && Object.hasOwn(ruleMenu, page) && !workspace.configuration) {
+    // Staff start with an empty stub; the admin's own workspace holds the configuration until it moves to a shared table.
+    main.innerHTML = '<div class="document-column"><p>불러오는 중입니다.</p></div>';
+    void perform(async () => {
+      const saved = await repository.load();
+      workspace = saved.state;
+      revision = saved.revision;
+      render();
+    });
+    return;
+  }
   main.innerHTML = notice(nextNotice || (page === 'reports' && id && !report ? '리포트를 찾을 수 없습니다.' : ''), nextError) +
     (report ? reportView(report) : pages[page](id, detail));
   const remote = main.querySelector('[data-remote]');
@@ -971,6 +1151,7 @@ main.addEventListener('submit', event => {
       render();
       return;
     }
+    if (ruleForms.has(form.id) && !canManageRules()) return;
     const next = structuredClone(workspace);
     if (form.id === 'first-store') {
       if (next.stores.length) throw new Error('이미 등록된 매장이 있습니다.');
@@ -1007,7 +1188,7 @@ main.addEventListener('submit', event => {
       next.records[store().id][period] = readRecord(data);
       const publish = event.submitter?.value === 'report';
       const existing = publish && next.reports.find(item => item.store.id === store().id && item.period === period);
-      const report = publish && !existing ? createReport(next, store(), period) : null;
+      const report = publish && !existing ? withHistory(next, store(), createReport(next, store(), period)) : null;
       if (report) next.reports.unshift(report);
       await commit(next);
       nextNotice = report ? '경영 리포트를 발행했습니다.' : existing ? '자료를 저장했습니다. 이 달에 이미 발행한 리포트를 열었습니다.' : '월별 자료를 저장했습니다.';
@@ -1015,7 +1196,7 @@ main.addEventListener('submit', event => {
         location.hash = 'reports/' + (report || existing).id;
         return;
       }
-    } else {
+    } else if (ruleForms.has(form.id)) {
       const changes = next.changes.length;
       editConfiguration(next, form.id, data);
       if (next.changes.length > changes) {
@@ -1024,6 +1205,8 @@ main.addEventListener('submit', event => {
       } else {
         nextNotice = '변경된 설정이 없습니다.';
       }
+    } else {
+      return;
     }
     render();
     document.querySelector('#notice')?.scrollIntoView({ block: 'nearest' });
@@ -1096,6 +1279,7 @@ document.body.addEventListener('click', event => {
       control.closest('.inline-input').remove();
       break;
     case 'delete-rule':
+      if (!canManageRules()) return;
       if (!window.confirm('이 매칭 규칙을 제거할까요?')) return;
       void perform(async () => {
         const next = structuredClone(workspace);
@@ -1136,9 +1320,11 @@ try {
   if (route()[0] === 'welcome' && !new URLSearchParams(location.search).has('confirm')) render();
   const response = await fetch('./rules.json');
   if (!response.ok) throw new Error('매칭 규칙을 불러오지 못했습니다.');
-  const initial = initialWorkspace(await response.json());
-  sampleReport = createReport(initial, initial.stores[0], '2026-10');
-  repository = runtime ? supabaseRepository(runtime, initial) : localRepository(initial);
+  const configuration = await response.json();
+  baselineActions = new Map(configuration.actions.map(action => [action.id, action]));
+  const initial = initialWorkspace(configuration);
+  sampleReport = withHistory(initial, initial.stores[0], createReport(initial, initial.stores[0], '2026-10'));
+  repository = runtime ? supabaseRepository(runtime, initial) : localRepository(demoWorkspace(configuration));
   const callback = new URL(location.href);
   if (runtime && callback.searchParams.get('confirm') === 'signup') {
     history.replaceState(null, '', location.pathname + '#login');
