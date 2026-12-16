@@ -2,6 +2,7 @@ import runtime from './runtime-config.mjs';
 import { createReport, fields, metrics, relatedMonth, weekdays } from './diagnosis.mjs';
 import { initialWorkspace, localRepository, supabaseRepository } from './workspace.mjs';
 import { landing } from './landing.mjs';
+import { changeText, circled, criterionText, defaultCriteria, linkedActions, orderSignals, signalStatusLabel } from './signal-text.mjs';
 
 const main = document.querySelector('#main');
 const nav = document.querySelector('#navigation');
@@ -14,7 +15,6 @@ const reactions = { try: '해볼게요', doing: '이미 실행 중', no: '안 �
 const moneyInput = 'type="number" step="1" min="0" max="999999999999"';
 const won = value => quantity(Math.round(value ?? NaN), '원');
 const expenseKeys = Object.keys(fields).filter(key => !['sales', 'transactions', 'deposits'].includes(key));
-const signalStatus = { met: '해당', 'not-met': '미해당', unavailable: '판정 불가', disabled: '미사용' };
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const decimal = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
@@ -315,12 +315,40 @@ function reportView(report, readOnly = false, review = false) {
           `type="submit" value="${key}" aria-pressed="${tracking?.reaction === key}"`)).join('')}
         ${tracking && tracking.reaction !== 'no' ? `<a href="#actions/${escape(report.id)}/${encodeURIComponent(action.id)}">실행 단계 보기 →</a>` : ''}</form>`}</li>`;
   };
-  const signalRows = report.signals.map(item => [
+  // Criterion wording follows the current configuration so admin edits show on reports already issued.
+  const liveSignals = !readOnly || review ? workspace?.configuration?.signals : null;
+  const criterion = item => criterionText(item, liveSignals?.find(signal => signal.code === item.code)?.criterion ?? item.criterion);
+  const actionLinks = item => item.status === 'met' ? linkedActions(item, report.matches) : [];
+  const actionMark = item => actionLinks(item).length ? `→ 추천 액션 ${actionLinks(item).map(circled).join('')}` : '';
+  const signalRow = item => [
+    `<strong>${escape(item.title)}</strong><br><small>${escape(item.code)} · ${escape(item.comparison)}</small>`,
+    escape(changeText(item, report.inputs)), escape(criterion(item)),
+    `<span class="pill ${item.status}">${signalStatusLabel[item.status]}</span>${actionMark(item) ? ` <span class="signal-action">${actionMark(item)}</span>` : ''}`,
+  ];
+  const signalHeaders = ['신호', '이번 달 변화', '알림 기준', '결과'];
+  const signalTable = items => `<div class="signal-table">${table(signalHeaders, items.map(signalRow))}</div>`;
+  const ordered = orderSignals(report.signals, review);
+  const flagged = ordered.filter(item => item.status === 'met');
+  const others = ordered.filter(item => item.status !== 'met');
+  const unavailableCount = ordered.filter(item => item.status === 'unavailable').length;
+  const signalSummary = flagged.length
+    ? `<strong>이번 달 주의 신호 ${flagged.length}개:</strong> ${flagged.map(item => escape(item.title) +
+      (actionMark(item) ? ` (${actionMark(item)})` : '')).join(', ')}`
+    : `이번 달 주의 신호는 없어요. 확인한 신호 ${ordered.filter(item => item.status === 'not-met').length}개 모두 정상 범위예요.` +
+      (unavailableCount ? ` 자료가 부족한 신호 ${unavailableCount}개는 판정하지 못했어요.` : '');
+  const rawRows = report.signals.map(item => [
     `<strong>${escape(item.title)}</strong><br><small>${escape(item.code)} · ${escape(item.note || item.comparison)}</small>`,
     quantity(item.current, item.comparisonUnit), quantity(item.reference, item.comparisonUnit),
     quantity(item.value, item.unit), item.threshold === null ? '—' : escape(item.operator) + ' ' + quantity(item.threshold, item.unit),
-    `<span class="pill ${item.status}">${signalStatus[item.status]}</span>`,
+    `<span class="pill ${item.status}">${signalStatusLabel[item.status]}</span>`,
   ]);
+  const signalSection = review
+    ? `<p class="signal-summary">${signalSummary}</p>${signalTable(ordered)}
+      <details class="signal-raw"><summary>원래 수치 보기</summary>
+        ${table(['신호', '당월', '비교값', '변화·비율', '기준', '판정'], rawRows)}</details>`
+    : `<p class="signal-summary">${signalSummary}</p>${flagged.length ? signalTable(flagged) : ''}
+      ${others.length ? `<details class="signal-others"><summary>정상·자료 부족 신호 ${others.length}개 보기</summary>
+        ${signalTable(others)}</details>` : ''}`;
   const inputs = table(['항목', '당월', '전월', '전년 동월'], Object.entries(fields).map(([key, label]) =>
     [label, ...['current', 'previous', 'lastYear'].map(source => quantity(report.inputs[source]?.[key], key === 'transactions' ? '건' : '원'))]));
   const changes = [['매출', 'sales'], ['확인된 비용', 'costs'], ['남는 돈', 'profit']].flatMap(([title, key]) => {
@@ -359,7 +387,7 @@ function reportView(report, readOnly = false, review = false) {
       </section>
       <section class="document-section report-signals">
         <h2>데이터 신호 판정</h2>
-        ${table(['신호', '당월', '비교값', '변화·비율', '기준', '판정'], signalRows)}
+        ${signalSection}
       </section>
       <section class="document-section">
         <h2>분석에 사용한 월별 자료</h2>
@@ -393,9 +421,11 @@ function configurationPage() {
   const update = button('변경 저장', 'type="submit"', true);
   return `<div class="document-column document-form">
     ${head('매칭 설정', `경영 리포트 적용 규칙 · ${escape(config.version)}`)}
-    ${documentSection('데이터 신호', `<form id="signals-form">${table(['신호', '조건', '기준값', '사용'], config.signals.map(item => [
+    ${documentSection('데이터 신호', `<form id="signals-form">${table(['신호', '조건', '기준값', '알림 기준 문구', '사용'], config.signals.map(item => [
       `${item.code} · ${escape(item.title)}`, escape(item.condition),
       `<input type="number" step="any" name="threshold-${item.code}" aria-label="${item.code} 기준값" value="${escape(item.threshold)}">`,
+      `<input name="criterion-${item.code}" aria-label="${item.code} 알림 기준 문구" value="${escape(item.criterion ?? defaultCriteria[item.code] ?? '')}"
+        maxlength="100" class="criterion-input">`,
       `<input type="checkbox" name="enabled-${item.code}" aria-label="${item.code} 사용"${checked(item.enabled === 'Y')}>`,
     ]))}<div class="actions">${update}</div></form>`)}
     ${documentSection('추천 점수와 후보 수', `<form id="settings-form"><div class="form-grid">${[
@@ -802,6 +832,12 @@ function saveTracking(state, form, data, reaction) {
   if (!existing) state.actionProgress.push(tracking);
 }
 
+// Older workspaces have no `criterion`; leave it unset while the admin keeps the built-in wording.
+function criterionField(item, text) {
+  if (item.criterion === undefined && text === (defaultCriteria[item.code] ?? '')) return {};
+  return { criterion: text };
+}
+
 function editConfiguration(state, formId, data) {
   const config = state.configuration;
   switch (formId) {
@@ -809,6 +845,7 @@ function editConfiguration(state, formId, data) {
       const signals = config.signals.map(item => ({
         ...item, threshold: readNumber(data, 'threshold-' + item.code),
         enabled: data.has('enabled-' + item.code) ? 'Y' : 'N',
+        ...criterionField(item, (data.get('criterion-' + item.code) ?? '').trim()),
       }));
       if (signals.some(item => item.enabled === 'Y' && item.threshold === null)) {
         throw new Error('사용할 신호에는 기준값을 입력해 주세요.');
@@ -1084,7 +1121,8 @@ window.addEventListener('hashchange', () => render());
 
 const openedForPrint = [];
 window.addEventListener('beforeprint', () => {
-  for (const detail of main.querySelectorAll('.report-document .candidate details:not([open])')) {
+  for (const detail of main.querySelectorAll(
+    '.report-document :is(.candidate, .report-signals) details:not([open])')) {
     openedForPrint.push(detail);
     detail.open = true;
   }

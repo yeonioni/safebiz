@@ -70,9 +70,16 @@ th{background:var(--brand-soft);color:var(--brand-strong);font-size:13px;white-s
 td input:not([type=checkbox]),td select{min-width:72px}
 tbody tr:last-child td{border-bottom:0}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;color:var(--brand-strong);background:var(--brand-soft);font-size:12px;white-space:nowrap}
-.pill.met{color:#155830;background:#dff2e5}
-.pill.unavailable{color:#674509;background:#fff0ce}
+.pill.met{color:#674509;background:#fff0ce;font-weight:650}
+.pill.not-met{color:#505b69;background:#eef0f3}
+.pill.unavailable{color:#505b69;background:#fff;border:1px dashed #c3cad4;padding:1px 7px}
 .pill.disabled{color:#505b69;background:#eef0f3}
+.signal-summary{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:#f6f7f9;word-break:keep-all}
+.signal-table td{word-break:keep-all;overflow-wrap:anywhere}
+.signal-table td:first-child{min-width:120px}
+.signal-table td:last-child{min-width:76px}
+.signal-action{display:inline-block;margin-top:2px;font-size:12px;color:#674509;font-weight:650}
+.criterion-input{min-width:220px}
 .empty{color:var(--muted);margin:0}
 .notice:empty{display:none}
 .notice{border:1px solid #9cc5ab;background:#edf8f0;border-radius:8px;padding:8px 12px;margin-bottom:14px}
@@ -223,6 +230,15 @@ summary{cursor:pointer;font-weight:650}
   h1{font-size:26px}
   .defs{grid-template-columns:1fr;gap:3px}
   .defs dd{margin-bottom:6px}
+  .signal-table thead{display:none}
+  .signal-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .signal-table tbody tr:last-child{border-bottom:0}
+  .signal-table td{display:block;border:0;padding:0;min-width:0}
+  .signal-table td:first-child{grid-column:1;grid-row:1}
+  .signal-table td:last-child{grid-column:2;grid-row:1;text-align:right}
+  .signal-table td:is(:nth-child(2),:nth-child(3)){grid-column:1 / -1}
+  .signal-table td:nth-child(2)::before{content:'이번 달 변화';display:block;font-size:12px;color:var(--muted)}
+  .signal-table td:nth-child(3)::before{content:'알림 기준';display:block;font-size:12px;color:var(--muted)}
   .report-toolbar,.report-heading{margin-bottom:22px}
   .metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:13px}
   .metric:nth-child(odd){border-inline-start:0;padding-inline-start:0}
@@ -281,9 +297,15 @@ summary{cursor:pointer;font-weight:650}
   .report-document :is(th,td){padding:4pt 5pt;white-space:normal}
   .report-document th{border-block:1px solid #cbd2dc;font-size:9pt}
   .report-document td:not(:first-child){white-space:normal}
-  .report-signals th:nth-child(1){width:29%}
-  .report-signals th:is(:nth-child(2),:nth-child(3)){width:18%}
-  .report-signals th:nth-child(5){width:13%}
-  .report-signals th:last-child{width:10%}
+  .signal-table th:nth-child(1){width:25%}
+  .signal-table th:nth-child(2){width:33%}
+  .signal-table th:nth-child(3){width:26%}
+  .signal-table th:last-child{width:16%}
+
+  .signal-summary{padding:6pt 8pt;background:none;border:1px solid #cbd2dc}
+  .signal-raw th:nth-child(1){width:29%}
+  .signal-raw th:is(:nth-child(2),:nth-child(3)){width:18%}
+  .signal-raw th:nth-child(5){width:13%}
+  .signal-raw th:last-child{width:10%}
   .report-document .pill{font-size:8pt;padding:1pt 3pt;white-space:normal}
 }
