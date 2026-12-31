@@ -2,7 +2,8 @@ import runtime from './runtime-config.mjs';
 import { createReport, fields, metrics, relatedMonth, weekdays } from './diagnosis.mjs';
 import { demoWorkspace, initialWorkspace, localRepository, supabaseRepository } from './workspace.mjs';
 import { isReportStale, refreshReport, withHistory } from './report-history.mjs';
-import { formatAmount, formatWithCaret, parseAmount, pastedAmounts, readAmount } from './number-input.mjs';
+import { sentences, stepsFor } from './action-steps.mjs';
+import { formatAmount, formatWithCaret, hasSeveralCells, parseAmount, pastedAmounts, readAmount } from './number-input.mjs';
 import { barLineChart, barPair, columnPair, compactWon, donut, gauge, groupedBars, thresholdBar, weekdayBars } from './charts.mjs';
 import { menuFor, ruleForms, ruleMenu } from './menu.mjs';
 import { landing } from './landing.mjs';
@@ -174,7 +175,12 @@ function updateRecordSummary() {
 }
 
 const unsavedRecord = () => recordDirty && Boolean(document.querySelector('#record-form'));
-const leaveRecord = () => !unsavedRecord() || window.confirm('저장하지 않은 월별 자료가 있어요. 저장하지 않고 이동할까요?');
+function leaveRecord() {
+  if (!unsavedRecord()) return true;
+  if (!window.confirm('저장하지 않은 월별 자료가 있어요. 저장하지 않고 이동할까요?')) return false;
+  recordDirty = false;
+  return true;
+}
 
 const amountField = (name, label, value, previous, unit = '원') => `<label class="field">
   <span class="amount-label">${escape(label)} (${unit})${unit === '원' ? `<small class="amount-reading" aria-hidden="true">${readAmount(value)}</small>` : ''}</span>
@@ -298,8 +304,6 @@ function reports() {
 }
 
 const categoryClass = { '매출 증대': 'sales', '비용 절감': 'cost', '운영 관리': 'operations', '체크 사항': 'check' };
-const sentences = text => String(text || '').split(/(?<=\.)\s+|\n/)
-  .map(line => line.trim().replace(/\.$/, '')).filter(Boolean);
 // Signals whose value is a change from a reference month; the others are levels (ratio, share, gap).
 const changeSignals = new Set(['D01', 'D02', 'D03', 'D04', 'D07', 'D08', 'D09', 'D11', 'D12']);
 
@@ -314,11 +318,7 @@ function actionText(action) {
   };
 }
 
-function actionSteps(action) {
-  const written = actionText(action).steps;
-  const steps = written.length ? written : sentences(action.method).slice(0, 4);
-  return steps.length ? steps : ['실행 후 확인 지표 기록'];
-}
+const actionSteps = (action, tracking) => stepsFor(action, baselineActions.get(action.id), tracking);
 
 function actionSummary(action) {
   const written = actionText(action).summary;
@@ -348,7 +348,7 @@ function actionCard(report, item, { position = null, readOnly = false, review = 
   const action = item.action;
   const tracking = workspace?.actionProgress?.find(row => row.reportId === report.id && row.actionId === action.id);
   const reasons = actionReasons(report, item);
-  const steps = actionSteps(action);
+  const steps = actionSteps(action, tracking);
   const codeName = code => report.concerns.find(row => row.code === code)?.title || code;
   const detail = [['확인할 상황', action.situation], ...(actionText(action).steps.length ? [['실행 방법', action.method]] : []),
     ['대책안', action.measures], ['중단·종료', action.stop]].filter(([, value]) => value);
@@ -385,7 +385,7 @@ function trackedRows(activeOnly = false) {
     if (!report || item.reaction === 'no') return [];
     const candidate = [...report.matches, ...(report.alternatives || [])].find(row => row.action.id === item.actionId);
     if (!candidate) return [];
-    const steps = actionSteps(candidate.action);
+    const steps = actionSteps(candidate.action, item);
     return [{ item, report, candidate, steps }];
   }).filter(entry => !activeOnly || entry.item.completed.length < entry.steps.length);
   if (!entries.length) return '<p class="empty">선택한 액션이 없습니다.</p>';
@@ -403,7 +403,7 @@ function actionsPage(id, encodedAction) {
     <div class="document-filters">${storePicker()}</div>${documentSection('선택한 액션', trackedRows())}</div>`;
   const action = candidate.action;
   const tracked = workspace.actionProgress?.find(item => item.reportId === report.id && item.actionId === action.id);
-  const steps = actionSteps(action);
+  const steps = actionSteps(action, tracked);
   const month = relatedMonth(report.period, 1);
   const followup = workspace.reports.find(item => item.store.id === report.store.id && item.period === month);
   const relevant = report.signals.filter(signal => Object.hasOwn(candidate.matches, signal.code));
@@ -1117,7 +1117,9 @@ function saveTracking(state, form, data, reaction) {
     if (!Object.hasOwn(reactions, reaction || '')) throw new Error('액션에 대한 반응을 선택해 주세요.');
     tracking.reaction = reaction;
   } else {
-    tracking.completed = [...new Set(data.getAll('step').map(Number))].filter(i => Number.isInteger(i) && i >= 0 && i < actionSteps(action).length);
+    const steps = actionSteps(action, existing);
+    tracking.completed = [...new Set(data.getAll('step').map(Number))].filter(i => Number.isInteger(i) && i >= 0 && i < steps.length);
+    tracking.steps = steps;
     if (tracking.reaction === 'no') tracking.reaction = 'doing';
   }
   if (!existing) state.actionProgress.push(tracking);
@@ -1309,6 +1311,7 @@ main.addEventListener('submit', event => {
         next.reports.unshift(report);
       }
       await commit(next);
+      recordDirty = false;
       nextNotice = refresh ? '자료를 저장하고 이 달 리포트에 반영했습니다.' : publish && !existing ? '경영 리포트를 발행했습니다.' : '월별 자료를 저장했습니다.';
       if (publish) {
         location.hash = 'reports/' + report.id;
@@ -1368,10 +1371,18 @@ main.addEventListener('compositionend', event => {
 });
 
 main.addEventListener('paste', event => {
-  const row = event.target.closest('[data-paste-row]');
-  const amounts = row && pastedAmounts(event.clipboardData.getData('text'));
-  if (!amounts) return;
+  if (event.target.dataset.amount === undefined) return;
+  const text = event.clipboardData.getData('text');
+  if (!hasSeveralCells(text)) return;
+  // Left to the browser, several cells would run together into one number.
   event.preventDefault();
+  const row = event.target.closest('[data-paste-row]');
+  const amounts = row && pastedAmounts(text);
+  if (!amounts) {
+    flash(row ? '붙여넣은 칸에 금액이 아닌 값이 있어요. 0 이상의 숫자만 있는 칸을 복사해 주세요.' :
+      '이 칸에는 금액을 하나만 붙여넣을 수 있어요.', true);
+    return;
+  }
   const inputs = [...row.querySelectorAll('[data-amount]')];
   const start = inputs.indexOf(event.target);
   const targets = inputs.slice(start, start + amounts.length);
@@ -1385,7 +1396,8 @@ main.addEventListener('keydown', event => {
   if (event.key === 'Enter') {
     // Enter moves on to the next field instead of saving a half-filled form.
     event.preventDefault();
-    const controls = [...field.form.querySelectorAll('input,select,textarea,button[type=submit]')].filter(item => item.offsetParent);
+    const controls = [...field.form.querySelectorAll('input,select,textarea,button[type=submit]')]
+      .filter(item => item.offsetParent && !item.closest('details:not([open])'));
     const next = controls[controls.indexOf(field) + 1];
     next?.focus();
     if (next?.dataset.amount !== undefined) next.select();
@@ -1521,7 +1533,14 @@ window.addEventListener('beforeunload', event => {
   if (unsavedRecord()) event.preventDefault();
 });
 
-window.addEventListener('hashchange', () => render());
+window.addEventListener('hashchange', () => {
+  // Back and Forward have already changed the address, so staying means putting it back.
+  if (!leaveRecord()) {
+    history.pushState(null, '', location.pathname + location.search + renderRoute);
+    return;
+  }
+  render();
+});
 
 const openedForPrint = [];
 window.addEventListener('beforeprint', () => {
