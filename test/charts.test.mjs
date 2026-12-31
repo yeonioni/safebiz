@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { barLineChart, compactWon, gauge, stackedBar, thresholdBar, weekdayBars } from '../public/charts.mjs';
+import { barLineChart, barPair, columnPair, compactWon, donut, gauge, groupedBars, thresholdBar, weekdayBars } from '../public/charts.mjs';
 
 const isSvg = (value, label) => {
   assert.equal(typeof value, 'string', label);
@@ -10,16 +10,23 @@ const isSvg = (value, label) => {
 };
 
 test('every chart returns an SVG string for empty, zero and negative values', () => {
-  const keys = [{ key: 'a', label: 'A', className: 'chart-cost-1' }, { key: 'b', label: 'B', className: 'chart-cost-2' }];
   const cases = {
     'bar-line empty': barLineChart(),
     'bar-line no values': barLineChart([{ label: '5월', bar: null, line: null }]),
     'bar-line zeros': barLineChart([{ label: '5월', bar: 0, line: 0 }, { label: '6월', bar: 0, line: 0, current: true }]),
     'bar-line negative': barLineChart([{ label: '5월', bar: 1000000, line: -200000 }, { label: '6월', bar: 900000, line: null },
       { label: '7월', bar: -5000, line: -300000, current: true }], { label: '추이' }),
-    'stacked empty': stackedBar(),
-    'stacked zero': stackedBar([{ label: '당월', values: { a: 0, b: 0 } }], { keys }),
-    'stacked negative': stackedBar([{ label: '전월', values: { a: -10, b: 20 } }, { label: '당월', values: { a: null, b: 5 } }], { keys }),
+    'columns empty': columnPair(),
+    'columns zero': columnPair([{ label: '전월', value: 0 }, { label: '당월', value: 0, current: true }]),
+    'columns loss': columnPair([{ label: '전월', value: 300 }, { label: '당월', value: -200, current: true }]),
+    'columns all loss': columnPair([{ label: '전월', value: null }, { label: '당월', value: -200, current: true }]),
+    'pair empty': barPair(),
+    'pair zero': barPair([{ label: '당월', value: 0, text: '0원', current: true }]),
+    'grouped empty': groupedBars(),
+    'grouped partial': groupedBars([{ label: '식재료', current: 5 }, { label: '기타', previous: 0, current: 0 }]),
+    'donut empty': donut(),
+    'donut zero': donut([{ label: 'A', value: 0, className: 'a' }]),
+    'donut one': donut([{ label: 'A', value: 5, className: 'a' }, { label: 'B', value: -1, className: 'b' }]),
     'gauge empty': gauge(),
     'gauge zero': gauge(0, 0),
     'gauge negative': gauge(-100, 500),
@@ -43,8 +50,9 @@ test('negative profit is drawn below the zero line in the loss color', () => {
 });
 
 test('chart labels escape text and money is shortened to 만 원', () => {
-  assert.match(stackedBar([{ label: '<b>', values: { a: 1 } }], { keys: [{ key: 'a', label: 'a', className: 'x' }], label: '"q"' }),
-    /&lt;b&gt;[\s\S]*|aria-label="&quot;q&quot;"/);
+  const chart = groupedBars([{ label: '<b>', current: 1 }], { label: '"q"' });
+  assert.match(chart, /&lt;b&gt;/);
+  assert.match(chart, /aria-label="&quot;q&quot;"/);
   assert.equal(compactWon(24800000), '2,480만');
   assert.equal(compactWon(22000), '2.2만');
   assert.equal(compactWon(-378000), '−38만');
