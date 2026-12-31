@@ -56,43 +56,44 @@ function scale(values) {
   return { low, high, step };
 }
 
+const titled = (content, title) => title ? `<g>${`<title>${escape(title)}</title>`}${content}</g>` : content;
+
 /**
  * Bars for one measure and a line for another, on one shared money axis.
- * series: [{ label, bar, line, current }]
+ * series: [{ label, bar, line, current }], options: { label, width, height }
  */
 export function barLineChart(series = [], options = {}) {
   const rows = Array.isArray(series) ? series : [];
   const values = rows.flatMap(row => [row?.bar, row?.line]).filter(number);
   if (!rows.length || !values.length) return empty(options.label);
-  const width = 400;
-  const height = 220;
-  const left = 46;
-  const right = 10;
-  const top = 18;
-  const bottom = 26;
+  const { width = 400, height = 220 } = options;
+  const left = 48;
+  const right = 6;
+  const top = 22;
+  const bottom = 28;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const { low, high, step } = scale(values);
   const y = value => top + (high - value) / (high - low) * plotHeight;
   const band = plotWidth / rows.length;
-  const barWidth = Math.min(band * 0.56, 34);
+  const barWidth = Math.min(band * 0.5, 44);
   const center = index => left + band * index + band / 2;
   const parts = [];
   for (let tick = low; tick <= high + step / 2; tick += step) {
     const value = Math.abs(tick) < step / 1e6 ? 0 : tick;
     parts.push(`<line x1="${left}" x2="${width - right}" y1="${fixed(y(value))}" y2="${fixed(y(value))}" class="${value === 0 ? 'chart-zero' : 'chart-grid'}"/>`,
-      text(left - 6, y(value) + 4, compactWon(value), 'text-anchor="end" class="chart-axis"'));
+      text(left - 8, y(value) + 4, compactWon(value), 'text-anchor="end" class="chart-axis"'));
   }
   rows.forEach((row, index) => {
     const x = center(index) - barWidth / 2;
     if (number(row.bar)) {
-      const fill = row.bar < 0 ? 'chart-fill-loss' : row.current ? 'chart-fill-sales-strong' : 'chart-fill-sales';
+      const fill = row.bar < 0 ? 'chart-fill-loss' : row.current ? 'chart-fill-now' : 'chart-fill-before';
       const path = barPath(x, barWidth, y(0), y(row.bar));
-      if (path) parts.push(`${path} class="${fill}"/>`);
+      if (path) parts.push(titled(`${path} class="${fill}"/>`, `${row.label} ${wholeNumber.format(row.bar)}원`));
     }
     parts.push(text(center(index), height - 8, row.label, `text-anchor="middle" class="chart-axis${row.current ? ' chart-strong' : ''}"`));
   });
-  const points = rows.map((row, index) => number(row.line) ? [center(index), y(row.line), row.line] : null);
+  const points = rows.map((row, index) => number(row.line) ? [center(index), y(row.line), row] : null);
   let run = [];
   const flush = () => {
     if (run.length > 1) parts.push(`<polyline points="${run.map(([px, py]) => `${fixed(px)},${fixed(py)}`).join(' ')}" class="chart-line"/>`);
@@ -100,94 +101,147 @@ export function barLineChart(series = [], options = {}) {
   };
   points.forEach(point => point ? run.push(point) : flush());
   flush();
-  for (const point of points.filter(Boolean)) {
-    parts.push(`<circle cx="${fixed(point[0])}" cy="${fixed(point[1])}" r="4" class="${point[2] < 0 ? 'chart-dot-loss' : 'chart-dot'}"/>`);
+  for (const [px, py, row] of points.filter(Boolean)) {
+    parts.push(titled(`<circle cx="${fixed(px)}" cy="${fixed(py)}" r="4.5" class="${row.line < 0 ? 'chart-dot-loss' : 'chart-dot'}"/>`,
+      `${row.label} ${wholeNumber.format(row.line)}원`));
   }
   const lastIndex = rows.findLastIndex(row => row.current);
   const current = rows[lastIndex];
   if (current && number(current.bar)) {
-    const labelY = Math.min(y(current.bar), y(0)) - 6;
-    parts.push(text(center(lastIndex), Math.max(labelY, 11), compactWon(current.bar), 'text-anchor="middle" class="chart-value"'));
+    const labelY = Math.min(y(current.bar), y(0)) - 8;
+    parts.push(text(center(lastIndex), Math.max(labelY, 12), compactWon(current.bar), 'text-anchor="middle" class="chart-value"'));
   }
   if (current && number(current.line)) {
     const lineY = y(current.line);
-    const below = number(current.bar) && Math.abs(lineY - (Math.min(y(current.bar), y(0)) - 6)) < 14;
-    parts.push(text(center(lastIndex), below ? lineY + 16 : lineY - 8, compactWon(current.line),
-      `text-anchor="middle" class="chart-value ${current.line < 0 ? 'chart-loss-text' : 'chart-profit-text'}"`));
+    const below = current.line < 0 || (number(current.bar) && Math.abs(lineY - (Math.min(y(current.bar), y(0)) - 8)) < 16);
+    parts.push(text(center(lastIndex), below ? lineY + 19 : lineY - 10, compactWon(current.line),
+      `text-anchor="middle" class="chart-value${current.line < 0 ? ' chart-loss-text' : ''}"`));
   }
   return svg(width, height, options.label || '', parts.join(''));
 }
 
-/**
- * Horizontal 100% stacked bars, one row each.
- * rows: [{ label, values: { key: amount } }], options.keys: [{ key, label, className }]
- */
-export function stackedBar(rows = [], options = {}) {
-  const keys = options.keys || [];
-  const list = Array.isArray(rows) ? rows : [];
-  if (!list.length || !keys.length) return empty(options.label);
-  const width = 400;
-  const labelWidth = 40;
-  const rowHeight = 24;
-  const gap = 12;
-  const height = list.length * rowHeight + (list.length - 1) * gap + 4;
-  const plotWidth = width - labelWidth - 4;
+/** Last month beside this month as columns; losses hang below the baseline. rows: [{ label, value, current }] */
+export function columnPair(rows = [], options = {}) {
+  const width = 240;
+  const height = 158;
+  const list = (Array.isArray(rows) ? rows : []).filter(row => number(row?.value));
+  if (!list.length) return empty(options.label, width, height);
+  const top = 24;
+  const low = Math.min(0, ...list.map(row => row.value));
+  const high = Math.max(0, ...list.map(row => row.value));
+  const bottom = height - 26 - (low < 0 ? 20 : 0);
+  const y = value => top + (high - value) / (high - low || 1) * (bottom - top);
+  const base = high === low ? bottom : y(0);
+  const band = (width - 24) / list.length;
   const parts = [];
   list.forEach((row, index) => {
-    const top = 2 + index * (rowHeight + gap);
-    parts.push(text(0, top + rowHeight / 2 + 4, row.label, 'class="chart-axis chart-strong"'));
-    const amounts = keys.map(item => Math.max(0, number(row.values?.[item.key]) ? row.values[item.key] : 0));
-    const total = amounts.reduce((sum, value) => sum + value, 0);
-    if (total <= 0) {
-      parts.push(text(labelWidth, top + rowHeight / 2 + 4, '자료 없음', 'class="chart-muted"'));
-      return;
+    const center = 12 + band * index + band / 2;
+    const end = high === low ? bottom : y(row.value);
+    const path = barPath(center - 21, 42, base, end, 5);
+    const fill = row.value < 0 ? 'chart-fill-loss' : row.current ? 'chart-fill-now' : 'chart-fill-before';
+    if (path) parts.push(titled(`${path} class="${fill}"/>`, `${row.label} ${wholeNumber.format(row.value)}원`));
+    parts.push(text(center, row.value < 0 ? end + 17 : end - 8, compactWon(row.value),
+      `text-anchor="middle" class="chart-value large${row.value < 0 ? ' chart-loss-text' : ''}"`),
+    text(center, height - 6, row.label, `text-anchor="middle" class="chart-axis${row.current ? ' chart-strong' : ''}"`));
+  });
+  parts.push(`<line x1="8" x2="${width - 8}" y1="${fixed(base)}" y2="${fixed(base)}" class="chart-zero"/>`);
+  return svg(width, height, options.label || '', parts.join(''));
+}
+
+/** Last month above this month as horizontal bars. rows: [{ label, value, text, current }] */
+export function barPair(rows = [], options = {}) {
+  const width = 240;
+  const height = 104;
+  const list = (Array.isArray(rows) ? rows : []).filter(row => number(row?.value));
+  if (!list.length) return empty(options.label, width, height);
+  const left = 36;
+  const room = 128;
+  const max = Math.max(...list.map(row => row.value), 0) || 1;
+  const parts = [0, 0.5, 1].map(part => `<line x1="${left + room * part}" x2="${left + room * part}" y1="2" y2="${height - 2}" class="${part ? 'chart-grid' : 'chart-zero'}"/>`);
+  list.forEach((row, index) => {
+    const top = height / list.length * (index + 0.5) - 11;
+    const size = Math.max(0, row.value) / max * room;
+    if (size > 0) {
+      const r = Math.min(4, size);
+      parts.push(titled(`<path d="M${left} ${top}H${fixed(left + size - r)}a${r} ${r} 0 0 1 ${r} ${r}V${top + 22 - r}a${r} ${r} 0 0 1 -${r} ${r}H${left}Z" ` +
+        `class="${row.current ? 'chart-fill-now' : 'chart-fill-before'}"/>`, `${row.label} ${row.text}`));
     }
-    let x = labelWidth;
-    keys.forEach((item, i) => {
-      const share = amounts[i] / total * plotWidth;
-      if (share <= 0) return;
-      const segment = Math.max(share - 2, 0.5);
-      parts.push(`<rect x="${fixed(x)}" y="${top}" width="${fixed(segment)}" height="${rowHeight}" rx="2" class="${item.className}"/>`);
-      if (segment >= 30) {
-        parts.push(text(x + segment / 2, top + rowHeight / 2 + 4, Math.round(amounts[i] / total * 100) + '%',
-          'text-anchor="middle" class="chart-inside"'));
-      }
-      x += share;
-    });
+    parts.push(text(left - 8, top + 15, row.label, `text-anchor="end" class="chart-axis${row.current ? ' chart-strong' : ''}"`),
+      text(left + size + 7, top + 16, row.text, 'class="chart-value"'));
   });
   return svg(width, height, options.label || '', parts.join(''));
 }
 
-/**
- * Horizontal gauge: a bar for `value` with a marker line at `mark`.
- * Scale runs from 0 to max(value, mark × 1.2).
- */
-export function gauge(value, mark, options = {}) {
+/** Paired thin bars per item, largest first as given. rows: [{ label, previous, current }] */
+export function groupedBars(rows = [], options = {}) {
+  const list = (Array.isArray(rows) ? rows : []).filter(row => number(row?.current) || number(row?.previous));
+  if (!list.length) return empty(options.label);
   const width = 400;
-  const height = 74;
-  if (!number(value) || !number(mark)) return empty(options.label, width, height);
-  const max = Math.max(value, mark * 1.2, 0);
-  if (max <= 0) return empty(options.label, width, height);
-  const left = 4;
-  const right = 4;
-  const plotWidth = width - left - right;
-  const x = amount => left + Math.max(0, Math.min(amount, max)) / max * plotWidth;
-  const barTop = 30;
-  const barHeight = 20;
-  const parts = [`<rect x="${left}" y="${barTop}" width="${plotWidth}" height="${barHeight}" rx="3" class="chart-track"/>`];
-  const reached = value >= mark;
-  if (value > 0) {
-    parts.push(`<rect x="${left}" y="${barTop}" width="${fixed(Math.max(x(value) - left, 1))}" height="${barHeight}" rx="3" ` +
-      `class="${reached ? 'chart-fill-sales-strong' : 'chart-fill-warn'}"/>`);
+  const rowHeight = 42;
+  const left = 74;
+  const room = 250;
+  const max = Math.max(...list.flatMap(row => [row.current, row.previous]).filter(number), 0) || 1;
+  const parts = [];
+  list.forEach((row, index) => {
+    const top = index * rowHeight + 8;
+    parts.push(text(0, top + 17, row.label, 'class="chart-axis chart-strong"'));
+    [[row.previous, 'chart-fill-before', 0, '전월'], [row.current, 'chart-fill-now', 13, '당월']].forEach(([value, className, offset, name]) => {
+      if (!number(value)) return;
+      const size = Math.max(value / max * room, 2);
+      parts.push(titled(`<rect x="${left}" y="${top + offset}" width="${fixed(size)}" height="11" rx="3" class="${className}"/>`,
+        `${row.label} ${name} ${wholeNumber.format(value)}원`));
+    });
+    const longest = Math.max(row.current || 0, row.previous || 0) / max * room;
+    if (number(row.current)) parts.push(text(left + Math.max(longest, 2) + 8, top + 17, compactWon(row.current), 'class="chart-value"'));
+  });
+  return svg(width, list.length * rowHeight, options.label || '', parts.join(''));
+}
+
+/** Ring of shares, drawn in the order given. rows: [{ label, value, className }], options: { center, caption } */
+export function donut(rows = [], options = {}) {
+  const width = 240;
+  const height = 158;
+  const list = (Array.isArray(rows) ? rows : []).filter(row => number(row?.value) && row.value > 0);
+  const total = list.reduce((sum, row) => sum + row.value, 0);
+  if (!total) return empty(options.label, width, height);
+  const radius = 62;
+  const gap = list.length > 1 ? 0.7 : 0;
+  let start = 0;
+  const parts = list.map(row => {
+    const part = row.value / total * 100;
+    const arc = `<circle cx="120" cy="79" r="${radius}" pathLength="100" transform="rotate(-90 120 79)" class="chart-ring ${row.className}" ` +
+      `stroke-dasharray="${Math.max(part - gap, 0.4).toFixed(2)} 100" stroke-dashoffset="${(-start).toFixed(2)}"/>`;
+    start += part;
+    return titled(arc, `${row.label} ${wholeNumber.format(row.value)}원`);
+  });
+  parts.push(text(120, 73, options.caption || '', 'text-anchor="middle" class="chart-axis"'),
+    text(120, 95, options.center || '', 'text-anchor="middle" class="chart-value headline"'));
+  return svg(width, height, options.label || '', parts.join(''));
+}
+
+/** Half-circle gauge of value against mark. The mark sits at the top; the right end is twice the mark or more. */
+export function gauge(value, mark, options = {}) {
+  const width = 240;
+  const height = 158;
+  if (!number(value) || !number(mark) || mark <= 0) return empty(options.label, width, height);
+  const ratio = value / mark;
+  const filled = Math.max(0, Math.min(ratio / 2, 1));
+  const [cx, cy, radius] = [120, 130, 90];
+  const arc = `M${cx - radius} ${cy}A${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`;
+  const angle = Math.PI * (1 - filled);
+  const reached = ratio >= 1;
+  const parts = ['<defs><linearGradient id="gauge-fill" x1="0" x2="1" y1="0" y2="0"><stop offset="0" class="chart-stop-start"/><stop offset="1" class="chart-stop-end"/></linearGradient></defs>',
+    `<path d="${arc}" class="chart-arc"/>`];
+  if (filled > 0) {
+    parts.push(`<path d="${arc}" pathLength="100" stroke-dasharray="${(filled * 100).toFixed(2)} 200" class="chart-arc ${reached ? 'reached' : 'short'}"/>`);
   }
-  const markX = x(mark);
-  parts.push(`<line x1="${fixed(markX)}" x2="${fixed(markX)}" y1="${barTop - 8}" y2="${barTop + barHeight + 4}" class="chart-mark"/>`);
-  const anchor = markX > width - 70 ? 'end' : markX < 70 ? 'start' : 'middle';
-  parts.push(text(markX, barTop - 12, `${options.markLabel || '기준'} ${compactWon(mark)}`, `text-anchor="${anchor}" class="chart-axis chart-strong"`));
-  const valueX = x(value);
-  const valueAnchor = valueX > width - 70 ? 'end' : valueX < 70 ? 'start' : 'middle';
-  parts.push(text(valueX, barTop + barHeight + 18, `${options.valueLabel || '값'} ${compactWon(value)}`,
-    `text-anchor="${valueAnchor}" class="chart-axis"`));
+  parts.push(`<line x1="${cx}" x2="${cx}" y1="${cy - radius - 11}" y2="${cy - radius + 11}" class="chart-mark"/>`,
+    text(cx, cy - radius - 17, options.markLabel || '기준', 'text-anchor="middle" class="chart-axis chart-strong"'),
+    `<circle cx="${fixed(cx + radius * Math.cos(angle))}" cy="${fixed(cy - radius * Math.sin(angle))}" r="9" class="chart-knob ${reached ? 'reached' : 'short'}"/>`,
+    text(cx, cy - 22, wholeNumber.format(ratio * 100) + '%', 'text-anchor="middle" class="chart-value headline"'),
+    text(cx, cy - 2, options.caption || '', 'text-anchor="middle" class="chart-axis"'),
+    text(cx - radius, cy + 24, '0%', 'text-anchor="middle" class="chart-axis"'),
+    text(cx + radius, cy + 24, '200%+', 'text-anchor="middle" class="chart-axis"'));
   return svg(width, height, options.label || '', parts.join(''));
 }
 
@@ -197,30 +251,27 @@ export function weekdayBars(values = [], options = {}) {
   const list = Array.isArray(values) ? values : [];
   if (list.length !== labels.length || !list.every(number)) return empty(options.label);
   const width = 400;
-  const height = 160;
-  const left = 8;
-  const right = 8;
-  const top = 8;
-  const bottom = 26;
-  const plotHeight = height - top - bottom;
+  const height = 210;
+  const side = 4;
+  const top = 24;
+  const bottom = 28;
   const max = Math.max(...list, 0) || 1;
   const min = Math.min(...list, 0);
-  const span = max - min || 1;
-  const y = value => top + (max - value) / span * plotHeight;
-  const band = (width - left - right) / list.length;
-  const barWidth = Math.min(band * 0.6, 34);
+  const y = value => top + (max - value) / (max - min) * (height - top - bottom);
+  const band = (width - side * 2) / list.length;
+  const barWidth = Math.min(band * 0.56, 32);
   const lowest = list.indexOf(Math.min(...list));
   const average = list.reduce((sum, value) => sum + value, 0) / list.length;
-  const parts = [`<line x1="${left}" x2="${width - right}" y1="${fixed(y(0))}" y2="${fixed(y(0))}" class="chart-zero"/>`];
+  const parts = [];
   list.forEach((value, index) => {
-    const center = left + band * index + band / 2;
+    const center = side + band * index + band / 2;
     const path = barPath(center - barWidth / 2, barWidth, y(0), y(value));
-    const fill = value < 0 ? 'chart-fill-loss' : index === lowest ? 'chart-fill-warn' : 'chart-fill-sales';
-    if (path) parts.push(`${path} class="${fill}"/>`);
+    const fill = value < 0 ? 'chart-fill-loss' : index === lowest ? 'chart-fill-now' : 'chart-fill-before';
+    if (path) parts.push(titled(`${path} class="${fill}"/>`, `${labels[index]}요일 ${wholeNumber.format(value)}원`));
     parts.push(text(center, height - 8, labels[index], `text-anchor="middle" class="chart-axis${index === lowest ? ' chart-strong' : ''}"`));
   });
-  // Values are named in the legend and the sentence above the chart, so the plot carries no labels to collide.
-  parts.push(`<line x1="${left}" x2="${width - right}" y1="${fixed(y(average))}" y2="${fixed(y(average))}" class="chart-average"/>`);
+  parts.push(`<line x1="${side}" x2="${width - side}" y1="${fixed(y(0))}" y2="${fixed(y(0))}" class="chart-zero"/>`,
+    `<line x1="${side}" x2="${width - side}" y1="${fixed(y(average))}" y2="${fixed(y(average))}" class="chart-average"/>`);
   return svg(width, height, options.label || '', parts.join(''));
 }
 
@@ -229,16 +280,16 @@ export function weekdayBars(values = [], options = {}) {
  * The marker shows the threshold; the bar shows this month's value.
  */
 export function thresholdBar(value, threshold, options = {}) {
-  const width = 400;
-  const height = 40;
+  const width = 240;
+  const height = 42;
   if (!number(value) || !number(threshold)) return empty(options.label, width, height);
   const size = Math.abs(value);
   const limit = Math.abs(threshold);
   const max = Math.max(size, limit) * 1.25 || 1;
   const x = amount => 2 + amount / max * (width - 4);
-  const parts = [`<rect x="2" y="8" width="${width - 4}" height="14" rx="3" class="chart-track"/>`];
-  if (size > 0) parts.push(`<rect x="2" y="8" width="${fixed(Math.max(x(size) - 2, 1))}" height="14" rx="3" class="chart-fill-warn"/>`);
-  parts.push(`<line x1="${fixed(x(limit))}" x2="${fixed(x(limit))}" y1="2" y2="28" class="chart-mark"/>`);
+  const parts = [`<rect x="2" y="8" width="${width - 4}" height="12" rx="6" class="chart-track"/>`];
+  if (size > 0) parts.push(`<rect x="2" y="8" width="${fixed(Math.max(x(size) - 2, 1))}" height="12" rx="6" class="chart-fill-warn"/>`);
+  parts.push(`<line x1="${fixed(x(limit))}" x2="${fixed(x(limit))}" y1="3" y2="25" class="chart-mark"/>`);
   const anchor = x(limit) > width - 60 ? 'end' : x(limit) < 60 ? 'start' : 'middle';
   parts.push(text(x(limit), 38, options.markLabel || '알림 기준', `text-anchor="${anchor}" class="chart-axis"`));
   return svg(width, height, options.label || '', parts.join(''));

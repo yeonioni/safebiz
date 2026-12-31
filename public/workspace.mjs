@@ -34,10 +34,10 @@ function earlierRecord(september, salesFactor, index) {
 
 export function initialWorkspace(configuration) {
   const stores = [
-    { id: 'safe-hansik', name: '세이프한식당' },
-    { id: 'woodong-gukbap', name: '우동 돼지국밥' },
-    { id: 'haeun-noodles', name: '해운국수' },
-    { id: 'dongbaek-table', name: '동백식탁' },
+    { id: 'safe-hansik', name: '세이프한식당', industry: '한식', area: '부산 해운대구', staff: 2, daysOpen: 26 },
+    { id: 'woodong-gukbap', name: '우동 돼지국밥', industry: '한식 · 국밥', area: '부산 해운대구', staff: 3, daysOpen: 28 },
+    { id: 'haeun-noodles', name: '해운국수', industry: '한식 · 국수', area: '부산 해운대구', staff: 1, daysOpen: 26 },
+    { id: 'dongbaek-table', name: '동백식탁', industry: '한식', area: '부산 해운대구', staff: 2, daysOpen: 24 },
   ];
   const complete = {
     sales: 1000000, transactions: 100, food: 390000, labor: 100000,
@@ -94,6 +94,26 @@ export function demoWorkspace(configuration) {
     // Stable ids and time so links keep working before the demo workspace is first saved.
     id: `demo-${store.id}-${demoPeriod}`, createdAt: '2026-11-04T21:00:00.000Z', publication: 'demo',
   }));
+  return addDemoSamples(workspace, workspace.stores);
+}
+
+// Sample action progress for every demo store: one under way, one just chosen, one finished. The order shifts per store.
+// Demo workspaces saved before these samples existed get them on load; anything the user entered is kept.
+export function addDemoSamples(workspace, demoStores) {
+  if (!workspace.demo) return workspace;
+  workspace.actionProgress ??= [];
+  demoStores.forEach((sample, index) => {
+    const store = workspace.stores.find(item => item.id === sample.id);
+    if (store) Object.assign(store, { ...sample, ...store });
+    const reports = workspace.reports.filter(item => item.store.id === sample.id);
+    const report = reports.find(item => item.id === `demo-${sample.id}-${demoPeriod}`);
+    if (!report || workspace.actionProgress.some(row => reports.some(item => item.id === row.reportId))) return;
+    report.matches.slice(0, 3).forEach(({ action }, i) => {
+      const steps = (action.steps || []).map((_, step) => step);
+      const [reaction, completed] = [['doing', steps.slice(0, Math.ceil(steps.length / 2))], ['try', []], ['doing', steps]][(i + index) % 3];
+      workspace.actionProgress.push({ reportId: report.id, actionId: action.id, reaction, completed });
+    });
+  });
   return workspace;
 }
 
@@ -104,7 +124,10 @@ function saveConflict() {
 export function localRepository(initial) {
   const read = () => JSON.parse(localStorage.getItem(localKey)) || { revision: 0, state: initial };
   return {
-    load: async () => read(),
+    load: async () => {
+      const saved = read();
+      return { ...saved, state: addDemoSamples(saved.state, initial.stores) };
+    },
     save: async (state, revision) => {
       if (read().revision !== revision) throw saveConflict();
       const saved = { state, revision: revision + 1 };

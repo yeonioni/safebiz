@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { menuFor, ownerMenu, ruleForms } from '../public/menu.mjs';
-import { demoPeriod, demoWorkspace, initialWorkspace } from '../public/workspace.mjs';
+import { addDemoSamples, demoPeriod, demoWorkspace, initialWorkspace } from '../public/workspace.mjs';
 
 const baseline = JSON.parse(readFileSync(new URL('../public/rules.json', import.meta.url)));
 
@@ -26,6 +26,36 @@ test('demo workspace issues October reports with the workbook actions and six mo
     assert.ok(item.action.summary && item.action.summary.length <= 40, item.action.id);
     assert.ok(item.action.steps.length >= 2 && item.action.steps.length <= 4, item.action.id);
   }
+});
+
+test('every action has a one-line summary and two to four short steps', () => {
+  for (const action of baseline.actions) {
+    assert.ok(action.summary && action.summary.length <= 40, action.id);
+    assert.ok(action.steps.length >= 2 && action.steps.length <= 4, action.id);
+    assert.ok(action.steps.every(step => step && step.length <= 15), action.id);
+  }
+});
+
+test('every demo store has sample action progress, and older saves gain it without losing entries', () => {
+  const workspace = demoWorkspace(baseline);
+  for (const report of workspace.reports) {
+    const rows = workspace.actionProgress.filter(row => row.reportId === report.id);
+    assert.deepEqual(rows.map(row => row.actionId), report.matches.map(item => item.action.id));
+    const done = rows.map((row, i) => row.completed.length / report.matches[i].action.steps.length).sort();
+    assert.equal(done[0], 0);
+    assert.ok(done[1] > 0 && done[1] < 1);
+    assert.equal(done[2], 1);
+  }
+  const older = structuredClone(workspace);
+  const own = { reportId: older.reports[0].id, actionId: older.reports[0].matches[1].action.id, reaction: 'no', completed: [] };
+  older.actionProgress = [own];
+  older.stores = older.stores.map(({ id, name }) => ({ id, name: name + '!' }));
+  addDemoSamples(older, workspace.stores);
+  assert.deepEqual(older.actionProgress.filter(row => row.reportId === own.reportId), [own]);
+  assert.equal(older.actionProgress.length, 10);
+  assert.equal(older.stores[0].name, '세이프한식당!');
+  assert.equal(older.stores[0].industry, '한식');
+  assert.equal(addDemoSamples({ stores: [], reports: [] }, workspace.stores).actionProgress, undefined);
 });
 
 test('added demo months stay within 3~8% of September and leave September and October untouched', () => {
