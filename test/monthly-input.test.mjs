@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { formatAmount, formatWithCaret, parseAmount, pastedAmounts, readAmount } from '../public/number-input.mjs';
+import { formatAmount, formatWithCaret, hasSeveralCells, parseAmount, pastedAmounts, readAmount } from '../public/number-input.mjs';
+import { stepsFor } from '../public/action-steps.mjs';
 import { isReportStale, refreshReport } from '../public/report-history.mjs';
 import { demoWorkspace } from '../public/workspace.mjs';
 
@@ -22,6 +23,31 @@ test('the caret stays beside the digit being edited', () => {
   assert.deepEqual(formatWithCaret('1234', 4), { value: '1,234', caret: 5 });
   assert.deepEqual(formatWithCaret('1,9234', 3), { value: '19,234', caret: 3 });
   assert.deepEqual(formatWithCaret('234', 0), { value: '234', caret: 0 });
+});
+
+test('a decimal or negative amount is refused instead of becoming another number', () => {
+  const type = text => [...text].reduce((value, key) => formatWithCaret(value + key, value.length + 1).value, '');
+  assert.equal(type('1234567'), '1,234,567');
+  for (const text of ['1234.56', '-500', '−500', '(500)', '1.5']) assert.throws(() => parseAmount(type(text)), /숫자/, text);
+  assert.equal(parseAmount(type('1234.00')), 1234);
+  assert.equal(readAmount(12345.6), '');
+});
+
+test('several spreadsheet cells are told apart from one amount', () => {
+  for (const text of ['95000\t99000', '95000\r\n99000', '100\t-500\t300']) assert.equal(hasSeveralCells(text), true);
+  for (const text of ['95,000', '95000\r\n', ' 95000 ']) assert.equal(hasSeveralCells(text), false);
+});
+
+test('progress keeps the steps it was ticked against', () => {
+  const written = baseline.actions.find(item => item.summary === '주변 식당이 쉬는 시간에 짧게 시험 영업해요');
+  const issued = { ...written, summary: '', steps: [] };
+  const old = stepsFor(issued, written, { completed: [0] });
+  assert.notDeepEqual(old, written.steps);
+  assert.ok(old.every(step => written.method.includes(step)));
+  assert.deepEqual(stepsFor(issued, written, { completed: [] }), written.steps);
+  assert.deepEqual(stepsFor(issued, written), written.steps);
+  assert.deepEqual(stepsFor(issued, written, { completed: [0], steps: ['저장한 단계'] }), ['저장한 단계']);
+  assert.deepEqual(stepsFor({ ...issued, steps: ['직접 쓴 단계'] }, written, { completed: [0] }), ['직접 쓴 단계']);
 });
 
 test('large amounts are spelled out and spreadsheet cells are split', () => {
